@@ -1,0 +1,114 @@
+use super::{
+    object::{GameObject, ObjectId},
+    time::Time,
+};
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct SceneId(pub u32);
+pub struct Scene {
+    pub id: SceneId,
+    pub name: String,
+    objects: Vec<GameObject>,
+    next_id: u64,
+}
+impl Scene {
+    fn new(id: SceneId, name: impl Into<String>) -> Self {
+        Self {
+            id,
+            name: name.into(),
+            objects: Vec::new(),
+            next_id: 1,
+        }
+    }
+    pub fn spawn(&mut self, name: impl Into<String>) -> ObjectId {
+        let id = ObjectId(self.next_id);
+        self.next_id = self.next_id.saturating_add(1);
+        self.objects.push(GameObject::new(id, name));
+        id
+    }
+    pub fn get(&self, id: ObjectId) -> Option<&GameObject> {
+        self.objects.iter().find(|object| object.id() == id)
+    }
+    pub fn get_mut(&mut self, id: ObjectId) -> Option<&mut GameObject> {
+        self.objects.iter_mut().find(|object| object.id() == id)
+    }
+    pub fn destroy(&mut self, id: ObjectId) -> bool {
+        let old = self.objects.len();
+        self.objects.retain(|object| object.id() != id);
+        old != self.objects.len()
+    }
+    pub fn set_parent(&mut self, child: ObjectId, parent: Option<ObjectId>) -> bool {
+        if parent == Some(child) || parent.is_some_and(|parent| self.get(parent).is_none()) {
+            return false;
+        }
+        let mut cursor = parent;
+        while let Some(ancestor) = cursor {
+            if ancestor == child {
+                return false;
+            }
+            cursor = self.get(ancestor).and_then(GameObject::parent);
+        }
+        self.get_mut(child)
+            .map(|object| object.set_parent(parent))
+            .is_some()
+    }
+    pub fn children(&self, parent: ObjectId) -> impl Iterator<Item = &GameObject> {
+        self.objects
+            .iter()
+            .filter(move |object| object.parent() == Some(parent))
+    }
+    pub fn objects(&self) -> impl Iterator<Item = &GameObject> {
+        self.objects.iter()
+    }
+    pub(crate) fn update(&mut self, time: Time) {
+        for object in &mut self.objects {
+            let mut context = super::component::ComponentContext {
+                object: object.id(),
+                time,
+            };
+            object.update_components(&mut context);
+        }
+    }
+}
+#[derive(Default)]
+pub struct SceneManager {
+    scenes: Vec<Scene>,
+    active: Option<SceneId>,
+    next_id: u32,
+}
+impl SceneManager {
+    pub fn create(&mut self, name: impl Into<String>) -> SceneId {
+        let id = SceneId(self.next_id);
+        self.next_id = self.next_id.saturating_add(1);
+        self.scenes.push(Scene::new(id, name));
+        if self.active.is_none() {
+            self.active = Some(id);
+        }
+        id
+    }
+    pub fn set_active(&mut self, id: SceneId) -> bool {
+        if self.scenes.iter().any(|scene| scene.id == id) {
+            self.active = Some(id);
+            true
+        } else {
+            false
+        }
+    }
+    pub fn active(&self) -> Option<&Scene> {
+        self.active
+            .and_then(|id| self.scenes.iter().find(|scene| scene.id == id))
+    }
+    pub fn active_mut(&mut self) -> Option<&mut Scene> {
+        self.active
+            .and_then(|id| self.scenes.iter_mut().find(|scene| scene.id == id))
+    }
+    pub fn get(&self, id: SceneId) -> Option<&Scene> {
+        self.scenes.iter().find(|scene| scene.id == id)
+    }
+    pub fn get_mut(&mut self, id: SceneId) -> Option<&mut Scene> {
+        self.scenes.iter_mut().find(|scene| scene.id == id)
+    }
+    pub fn len(&self) -> usize {
+        self.scenes.len()
+    }
+}
