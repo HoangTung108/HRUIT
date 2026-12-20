@@ -60,12 +60,26 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), CliError> {
     let mut locked = false;
     let mut offline = false;
     let mut output = PathBuf::from("dist");
+    let mut features = Vec::new();
     let mut passthrough = Vec::new();
     while let Some(arg) = args.next() {
         match arg.to_string_lossy().as_ref() {
             "--release" => profile = BuildProfile::Release,
             "--locked" => locked = true,
             "--offline" => offline = true,
+            "--wait" => {}
+            "--features" => {
+                let value = args.next().ok_or_else(|| {
+                    CliError::Usage("--features requires a comma-separated list".into())
+                })?;
+                features.extend(
+                    value
+                        .to_string_lossy()
+                        .split(',')
+                        .filter(|name| !name.is_empty())
+                        .map(str::to_owned),
+                );
+            }
             "--output" => {
                 output = args
                     .next()
@@ -86,6 +100,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), CliError> {
                 profile,
                 locked,
                 offline,
+                extra_features: features.clone(),
                 ..Default::default()
             })?;
             print_output(&output);
@@ -96,6 +111,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), CliError> {
                 profile,
                 locked,
                 offline,
+                extra_features: features.clone(),
                 ..Default::default()
             })?;
             print_output(&report.output);
@@ -114,6 +130,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), CliError> {
                     profile,
                     locked,
                     offline,
+                    extra_features: features.clone(),
                     ..Default::default()
                 },
                 &run_args,
@@ -129,6 +146,7 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), CliError> {
                     locked,
                     offline,
                     assets_dir: None,
+                    features,
                 },
             )?;
             println!("package: {}", report.output_dir.display());
@@ -177,7 +195,7 @@ fn print_output(output: &std::process::Output) {
     eprint!("{}", String::from_utf8_lossy(&output.stderr));
 }
 fn help_text() -> &'static str {
-    "hruit <check|build|run|package|cpp-build|hra-pack> [--release] [--locked] [--offline]\n  package/hra-pack support: --output <dir>\n  cpp-build builds ./cpp through CMake\n  run forwards remaining arguments after the command\n  HRA is Hruit's compact application/resource archive"
+    "hruit <check|build|run|package|cpp-build|hra-pack> [--release] [--locked] [--offline]\n  package supports: --output <dir> --features <a,b>\n  cpp-build builds ./cpp through CMake\n  run forwards remaining arguments after the command\n  HRA is Hruit's compact application/resource archive"
 }
 fn print_help() {
     println!("{help}", help = help_text());

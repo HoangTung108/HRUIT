@@ -34,6 +34,7 @@ pub struct BuildOptions {
     pub locked: bool,
     pub offline: bool,
     pub extra_features: Vec<String>,
+    pub jobs: Option<usize>,
 }
 impl Default for BuildOptions {
     fn default() -> Self {
@@ -42,6 +43,7 @@ impl Default for BuildOptions {
             locked: false,
             offline: false,
             extra_features: Vec::new(),
+            jobs: None,
         }
     }
 }
@@ -114,6 +116,9 @@ impl BuildSystem {
         if !options.extra_features.is_empty() {
             command.args(["--features", &options.extra_features.join(",")]);
         }
+        if let Some(jobs) = options.jobs {
+            command.args(["--jobs", &jobs.to_string()]);
+        }
         if !args.is_empty() {
             command.arg("--").args(args);
         }
@@ -134,6 +139,9 @@ impl BuildSystem {
         }
         if !options.extra_features.is_empty() {
             command.args(["--features", &options.extra_features.join(",")]);
+        }
+        if let Some(jobs) = options.jobs {
+            command.args(["--jobs", &jobs.to_string()]);
         }
         if !args.is_empty() {
             command.arg("--").args(args);
@@ -168,6 +176,9 @@ impl BuildSystem {
         }
         if !options.extra_features.is_empty() {
             command.args(["--features", &options.extra_features.join(",")]);
+        }
+        if let Some(jobs) = options.jobs {
+            command.args(["--jobs", &jobs.to_string()]);
         }
         self.ensure_success(command.output()?)
     }

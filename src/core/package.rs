@@ -14,6 +14,7 @@ pub struct PackageOptions {
     pub locked: bool,
     pub offline: bool,
     pub assets_dir: Option<PathBuf>,
+    pub features: Vec<String>,
 }
 #[derive(Clone, Debug)]
 pub struct PackageReport {
@@ -59,6 +60,7 @@ pub fn package(
         profile: options.profile,
         locked: options.locked,
         offline: options.offline,
+        extra_features: options.features.clone(),
         ..Default::default()
     })?;
     let source = report.executable.ok_or(PackageError::MissingExecutable)?;
@@ -74,7 +76,7 @@ pub fn package(
         .and_then(|path| path.file_name())
         .map(|name| name.to_string_lossy());
     let content = format!(
-        "format = 1\nprofile = \"{:?}\"\nexecutable = \"{}\"\nresources = {}\n",
+        "format = 1\nprofile = \"{:?}\"\nexecutable = \"{}\"\nresources = {}\nruntime = \"self-contained\"\n",
         options.profile,
         destination.file_name().unwrap().to_string_lossy(),
         resource_name

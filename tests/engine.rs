@@ -1,4 +1,6 @@
+use hruit::editor::EditorSession;
 use hruit::engine::{Application, ComponentContext, ComponentHooks, Engine, Resources};
+use hruit::graphics::Vec3;
 
 struct Counter(u32);
 impl ComponentHooks for Counter {
@@ -8,6 +10,16 @@ impl ComponentHooks for Counter {
 }
 struct Game;
 impl Application for Game {}
+
+struct StopAfter(u32);
+impl Application for StopAfter {
+    fn update(&mut self, engine: &mut Engine) {
+        self.0 += 1;
+        if self.0 == 3 {
+            engine.request_exit();
+        }
+    }
+}
 
 #[test]
 fn game_object_owns_and_updates_components() {
@@ -42,4 +54,61 @@ fn resources_are_type_safe() {
     resources.insert::<u32>(7);
     assert_eq!(resources.get::<u32>(), Some(&7));
     assert!(resources.get::<String>().is_none());
+}
+
+#[test]
+fn run_forever_has_explicit_exit_lifecycle() {
+    let mut engine = Engine::new();
+    engine.time.fixed_delta = 0.0001;
+    let mut app = StopAfter(0);
+    engine.run_forever(&mut app);
+    assert!(engine.exit_requested());
+    assert_eq!(app.0, 3);
+}
+
+#[test]
+fn editor_session_supports_selection_and_undo_redo() {
+    let mut editor = EditorSession::new();
+    let scene = editor.scenes.create("Main");
+    let object = editor.scenes.get_mut(scene).unwrap().spawn("Cube");
+    assert!(editor.select(scene, object));
+    assert!(editor.move_selected(Vec3::new(2.0, 0.0, 0.0)));
+    assert_eq!(
+        editor
+            .scenes
+            .get(scene)
+            .unwrap()
+            .get(object)
+            .unwrap()
+            .transform()
+            .translation
+            .x,
+        2.0
+    );
+    assert!(editor.undo());
+    assert_eq!(
+        editor
+            .scenes
+            .get(scene)
+            .unwrap()
+            .get(object)
+            .unwrap()
+            .transform()
+            .translation
+            .x,
+        0.0
+    );
+    assert!(editor.redo());
+    assert_eq!(
+        editor
+            .scenes
+            .get(scene)
+            .unwrap()
+            .get(object)
+            .unwrap()
+            .transform()
+            .translation
+            .x,
+        2.0
+    );
 }

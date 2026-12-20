@@ -3,8 +3,10 @@
 pub mod application;
 pub mod component;
 pub mod debug;
+pub mod guit;
 pub mod input;
 pub mod object;
+pub mod physics;
 pub mod resources;
 pub mod scene;
 pub mod time;

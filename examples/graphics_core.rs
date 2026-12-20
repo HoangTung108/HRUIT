@@ -34,4 +34,5 @@ fn main() {
         "draw_calls={}, triangles={}",
         frame.stats.draw_calls, frame.stats.triangles
     );
+    std::thread::sleep(std::time::Duration::from_secs(5));
 }
