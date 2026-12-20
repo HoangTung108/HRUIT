@@ -7,6 +7,7 @@ license = "MIT"
 rust-version = "1.78"
 
 [dependencies]
+hruit-three = { path = "crates/hruit-three" }
 egui = "0.31"
 chacha20poly1305 = "0.10"
 getrandom = "0.2"
@@ -32,3 +33,7 @@ codegen-units = 1
 strip = "debuginfo"
 panic = "abort"
 incremental = false
+
+[workspace]
+members = ["crates/hruit-three"]
+resolver = "2"

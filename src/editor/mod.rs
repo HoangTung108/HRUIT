@@ -1,8 +1,9 @@
 //! Lightweight 3D editor camera and selection state.
+pub mod interaction;
 
 use crate::{
     engine::{ObjectId, SceneId, SceneManager},
-    graphics::Vec3,
+    graphics::{Quat, Vec3},
     renderer::{Camera3d, Viewport},
 };
 
@@ -86,6 +87,18 @@ pub enum EditCommand {
         before: Vec3,
         after: Vec3,
     },
+    SetRotation {
+        scene: SceneId,
+        object: ObjectId,
+        before: Quat,
+        after: Quat,
+    },
+    SetScale {
+        scene: SceneId,
+        object: ObjectId,
+        before: Vec3,
+        after: Vec3,
+    },
 }
 pub struct EditorSession {
     pub scenes: SceneManager,
@@ -158,7 +171,7 @@ impl EditorSession {
         let Some(command) = self.undo.pop() else {
             return false;
         };
-        self.apply_position(command, false);
+        self.apply_command(command, false);
         self.redo.push(command);
         true
     }
@@ -166,7 +179,7 @@ impl EditorSession {
         let Some(command) = self.redo.pop() else {
             return false;
         };
-        self.apply_position(command, true);
+        self.apply_command(command, true);
         self.undo.push(command);
         true
     }
@@ -176,19 +189,89 @@ impl EditorSession {
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
-    fn apply_position(&mut self, command: EditCommand, forward: bool) {
-        let EditCommand::SetPosition {
-            scene,
-            object,
-            before,
-            after,
-        } = command;
+    pub fn rotate_selected(&mut self, rotation: Quat) -> bool {
+        let Some((scene, object)) = self.selected_target() else {
+            return false;
+        };
+        let Some(target) = self.scenes.get(scene).and_then(|scene| scene.get(object)) else {
+            return false;
+        };
+        let before = target.transform().rotation;
+        if before == rotation {
+            return false;
+        }
         if let Some(target) = self
             .scenes
             .get_mut(scene)
             .and_then(|scene| scene.get_mut(object))
         {
-            target.set_position(if forward { after } else { before });
+            target.set_rotation(rotation);
+            self.undo.push(EditCommand::SetRotation {
+                scene,
+                object,
+                before,
+                after: rotation,
+            });
+            self.redo.clear();
+            true
+        } else {
+            false
+        }
+    }
+    pub fn scale_selected(&mut self, scale: Vec3) -> bool {
+        let Some((scene, object)) = self.selected_target() else {
+            return false;
+        };
+        let Some(target) = self.scenes.get(scene).and_then(|scene| scene.get(object)) else {
+            return false;
+        };
+        let before = target.transform().scale;
+        if before == scale {
+            return false;
+        }
+        if let Some(target) = self
+            .scenes
+            .get_mut(scene)
+            .and_then(|scene| scene.get_mut(object))
+        {
+            target.set_scale(scale);
+            self.undo.push(EditCommand::SetScale {
+                scene,
+                object,
+                before,
+                after: scale,
+            });
+            self.redo.clear();
+            true
+        } else {
+            false
+        }
+    }
+    fn selected_target(&self) -> Option<(SceneId, ObjectId)> {
+        Some((self.scenes.active()?.id, self.selection.selected?))
+    }
+    fn apply_command(&mut self, command: EditCommand, forward: bool) {
+        let (scene, object) = match command {
+            EditCommand::SetPosition { scene, object, .. }
+            | EditCommand::SetRotation { scene, object, .. }
+            | EditCommand::SetScale { scene, object, .. } => (scene, object),
+        };
+        if let Some(target) = self
+            .scenes
+            .get_mut(scene)
+            .and_then(|scene| scene.get_mut(object))
+        {
+            match command {
+                EditCommand::SetPosition { before, after, .. } => {
+                    target.set_position(if forward { after } else { before })
+                }
+                EditCommand::SetRotation { before, after, .. } => {
+                    target.set_rotation(if forward { after } else { before })
+                }
+                EditCommand::SetScale { before, after, .. } => {
+                    target.set_scale(if forward { after } else { before })
+                }
+            }
         }
     }
 }

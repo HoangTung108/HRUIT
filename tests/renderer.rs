@@ -28,3 +28,15 @@ fn pipeline_creates_ordered_2d_view_passes() {
 fn viewport_has_safe_aspect_for_zero_height() {
     assert_eq!(Viewport::new(100, 0).aspect(), 1.0);
 }
+
+#[test]
+fn perspective_camera_creates_center_ray() {
+    let camera = hruit::renderer::Camera3d {
+        viewport: Viewport::new(800, 600),
+        ..Default::default()
+    };
+    let ray = camera.screen_ray(400.0, 300.0).unwrap();
+    assert!((ray.direction.x).abs() < 0.0001);
+    assert!((ray.direction.y).abs() < 0.0001);
+    assert!((ray.direction.z + 1.0).abs() < 0.0001);
+}

@@ -1,7 +1,8 @@
 //! Reusable UI components for egui applications.
 pub use egui;
-pub mod core;
+pub use hruit_three as three;
 pub mod cli;
+pub mod core;
 pub mod engine;
 pub mod graphics;
 pub use core::{build, console, cpp, hra, package, perf};
@@ -11,6 +12,7 @@ pub mod platform;
 #[cfg(feature = "desktop-sdl2-opengl")]
 pub use platform::opengl;
 pub mod renderer;
+pub mod space;
 use egui::{Color32, CornerRadius, Frame, Margin, RichText, Sense, Stroke, Ui, Vec2};
 
 #[derive(Clone, Copy, Debug)]

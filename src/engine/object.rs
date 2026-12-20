@@ -1,5 +1,5 @@
 use super::component::{Component, ComponentContext};
-use crate::graphics::{Transform, Vec3};
+use crate::graphics::{Quat, Transform, Vec3};
 use std::any::TypeId;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -49,6 +49,12 @@ impl GameObject {
     pub fn set_position(&mut self, position: Vec3) {
         self.transform.translation = position;
     }
+    pub fn set_rotation(&mut self, rotation: Quat) {
+        self.transform.rotation = rotation;
+    }
+    pub fn set_scale(&mut self, scale: Vec3) {
+        self.transform.scale = scale;
+    }
     pub fn add_component<T: Component>(&mut self, component: T) -> &mut T {
         self.components.push(Box::new(component));
         self.components
@@ -62,6 +68,9 @@ impl GameObject {
         self.components
             .iter()
             .any(|component| component.as_any().type_id() == TypeId::of::<T>())
+    }
+    pub fn component_count(&self) -> usize {
+        self.components.len()
     }
     pub fn get_component<T: Component>(&self) -> Option<&T> {
         self.components

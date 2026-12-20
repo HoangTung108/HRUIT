@@ -1,6 +1,6 @@
 use hruit::editor::EditorSession;
 use hruit::engine::{Application, ComponentContext, ComponentHooks, Engine, Resources};
-use hruit::graphics::Vec3;
+use hruit::graphics::{Quat, Vec3};
 
 struct Counter(u32);
 impl ComponentHooks for Counter {
@@ -111,4 +111,84 @@ fn editor_session_supports_selection_and_undo_redo() {
             .x,
         2.0
     );
+}
+
+#[test]
+fn editor_session_undoes_rotation_and_scale() {
+    let mut editor = EditorSession::new();
+    let scene = editor.scenes.create("Main");
+    let object = editor.scenes.get_mut(scene).unwrap().spawn("Cube");
+    editor.select(scene, object);
+    let rotation = Quat::from_axis_angle(Vec3::new(0.0, 1.0, 0.0), 1.0);
+    assert!(editor.rotate_selected(rotation));
+    assert!(editor.scale_selected(Vec3::new(2.0, 2.0, 2.0)));
+    assert_eq!(
+        editor
+            .scenes
+            .get(scene)
+            .unwrap()
+            .get(object)
+            .unwrap()
+            .transform()
+            .scale
+            .x,
+        2.0
+    );
+    assert!(editor.undo());
+    assert_eq!(
+        editor
+            .scenes
+            .get(scene)
+            .unwrap()
+            .get(object)
+            .unwrap()
+            .transform()
+            .scale
+            .x,
+        1.0
+    );
+    assert!(editor.undo());
+    assert_eq!(
+        editor
+            .scenes
+            .get(scene)
+            .unwrap()
+            .get(object)
+            .unwrap()
+            .transform()
+            .rotation,
+        Quat::default()
+    );
+}
+
+#[test]
+fn scene_world_transform_composes_parent_rotation_and_scale() {
+    let mut scenes = hruit::engine::SceneManager::default();
+    let scene = scenes.create("Hierarchy");
+    let parent = scenes.get_mut(scene).unwrap().spawn("Parent");
+    let child = scenes.get_mut(scene).unwrap().spawn("Child");
+    scenes
+        .get_mut(scene)
+        .unwrap()
+        .get_mut(parent)
+        .unwrap()
+        .set_position(Vec3::new(10.0, 0.0, 0.0));
+    scenes
+        .get_mut(scene)
+        .unwrap()
+        .get_mut(parent)
+        .unwrap()
+        .set_scale(Vec3::new(2.0, 2.0, 2.0));
+    scenes
+        .get_mut(scene)
+        .unwrap()
+        .get_mut(child)
+        .unwrap()
+        .set_position(Vec3::new(1.0, 0.0, 0.0));
+    assert!(scenes
+        .get_mut(scene)
+        .unwrap()
+        .set_parent(child, Some(parent)));
+    let world = scenes.get(scene).unwrap().world_transform(child).unwrap();
+    assert_eq!(world.position, Vec3::new(12.0, 0.0, 0.0));
 }

@@ -2,6 +2,7 @@
 
 pub mod application;
 pub mod component;
+pub mod components;
 pub mod debug;
 pub mod guit;
 pub mod input;
@@ -13,8 +14,14 @@ pub mod time;
 
 pub use application::{Application, Engine};
 pub use component::{Component, ComponentContext, ComponentHooks};
+pub use components::{
+    AudioSourceComponent, CameraComponent, ColliderComponent, LightComponent, LightType,
+    MeshRendererComponent, RigidbodyComponent, TransformComponent,
+};
 pub use input::{InputState, Key};
 pub use object::{GameObject, ObjectId};
-pub use resources::Resources;
+pub use resources::{
+    ResourceEntry, ResourceError, ResourceId, ResourceKind, ResourceRegistry, Resources,
+};
 pub use scene::{Scene, SceneId, SceneManager};
 pub use time::Time;

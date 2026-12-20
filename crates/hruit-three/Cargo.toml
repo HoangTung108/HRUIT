@@ -1,0 +1,13 @@
+[package]
+name = "hruit-three"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Hruit model resources and OpenGL instanced mesh renderer"
+
+[dependencies]
+glam = "0.30"
+gltf = { version = "1.4", default-features = false, features = ["utils", "names"] }
+glow = "0.16"
+bytemuck = { version = "1", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }

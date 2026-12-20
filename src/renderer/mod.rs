@@ -1,6 +1,9 @@
 //! Backend-neutral 2D/3D render flow: camera -> passes -> backend.
 
-use crate::graphics::{Color, DrawCommand, Frame, Vec2, Vec3};
+use crate::{
+    graphics::{Color, DrawCommand, Frame, Vec2, Vec3},
+    space::Ray,
+};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Viewport {
@@ -64,6 +67,58 @@ impl Default for Camera3d {
             viewport: Viewport::new(1280, 720),
             clear: Color::rgb(0.03, 0.04, 0.07),
         }
+    }
+}
+impl Camera3d {
+    /// Projects into the same pixel coordinates consumed by `screen_ray`.
+    pub fn project(self, point: Vec3) -> Option<Vec2> {
+        if self.viewport.width == 0 || self.viewport.height == 0 {
+            return None;
+        }
+        let forward = self.target.sub(self.position).normalized();
+        let right = forward.cross(Vec3::new(0.0, 1.0, 0.0)).normalized();
+        if right == Vec3::ZERO {
+            return None;
+        }
+        let up = right.cross(forward);
+        let relative = point.sub(self.position);
+        let depth = relative.dot(forward);
+        if depth < self.near || depth > self.far {
+            return None;
+        }
+        let focal = self.viewport.height as f32 * 0.5 / (self.fov_degrees.to_radians() * 0.5).tan();
+        Some(Vec2::new(
+            self.viewport.x as f32
+                + self.viewport.width as f32 * 0.5
+                + relative.dot(right) * focal / depth,
+            self.viewport.y as f32 + self.viewport.height as f32 * 0.5
+                - relative.dot(up) * focal / depth,
+        ))
+    }
+    /// Builds a world-space ray from a pixel in the camera viewport.
+    pub fn screen_ray(self, screen_x: f32, screen_y: f32) -> Option<Ray> {
+        if self.viewport.width == 0 || self.viewport.height == 0 {
+            return None;
+        }
+        let aspect = self.viewport.aspect();
+        let ndc_x = ((screen_x - self.viewport.x as f32) / self.viewport.width as f32) * 2.0 - 1.0;
+        let ndc_y = 1.0 - ((screen_y - self.viewport.y as f32) / self.viewport.height as f32) * 2.0;
+        let forward = self.target.sub(self.position).normalized();
+        if forward == Vec3::ZERO {
+            return None;
+        }
+        let world_up = Vec3::new(0.0, 1.0, 0.0);
+        let right = forward.cross(world_up).normalized();
+        let up = right.cross(forward).normalized();
+        let tangent = (self.fov_degrees.to_radians() * 0.5).tan();
+        let direction = forward
+            .add(right.scaled(ndc_x * aspect * tangent))
+            .add(up.scaled(ndc_y * tangent))
+            .normalized();
+        Some(Ray {
+            origin: self.position,
+            direction,
+        })
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq)]

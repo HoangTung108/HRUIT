@@ -2,6 +2,7 @@ use super::{
     object::{GameObject, ObjectId},
     time::Time,
 };
+use crate::space::Transform3d;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct SceneId(pub u32);
@@ -59,6 +60,23 @@ impl Scene {
     }
     pub fn objects(&self) -> impl Iterator<Item = &GameObject> {
         self.objects.iter()
+    }
+    /// Returns the composed world transform, including all parents.
+    pub fn world_transform(&self, id: ObjectId) -> Option<Transform3d> {
+        self.world_transform_inner(id, 0)
+    }
+    fn world_transform_inner(&self, id: ObjectId, depth: usize) -> Option<Transform3d> {
+        if depth > self.objects.len() {
+            return None;
+        }
+        let object = self.get(id)?;
+        let local = Transform3d::from(object.transform());
+        match object.parent() {
+            Some(parent) => self
+                .world_transform_inner(parent, depth + 1)
+                .map(|parent| Transform3d::composed(parent, local)),
+            None => Some(local),
+        }
     }
     pub(crate) fn update(&mut self, time: Time) {
         for object in &mut self.objects {
