@@ -10,6 +10,7 @@ use std::sync::{Arc, Mutex};
 struct Viewer {
     model: Arc<Model>,
     gpu: Arc<three::opengl::GlModel>,
+    sky: Arc<three::opengl::SkyRenderer>,
     yaw: f32,
     pitch: f32,
     distance: f32,
@@ -26,7 +27,7 @@ impl eframe::App for Viewer {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
         egui::TopBottomPanel::top("tools").show(ctx, |ui| {
             ui.label("HRUIT | OpenGL 3.3 | drag: orbit | wheel: zoom");
-            let groups = three::batches(&self.model.instances).len();
+            let groups = three::winding_batches(&self.model.instances).len();
             ui.label(format!(
                 "{} instances / {} batches before frustum culling",
                 self.model.instances.len(),
@@ -92,6 +93,7 @@ impl eframe::App for Viewer {
                 }
             }
             let gpu = self.gpu.clone();
+            let sky = self.sky.clone();
             let model = self.model.clone();
             let shadow = self.shadow.clone();
             let light = self.light;
@@ -108,8 +110,16 @@ impl eframe::App for Viewer {
                         gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
                         let mut map = shadow.lock().unwrap();
                         map.settings.enabled = shadows;
-                        let result = map
-                            .update(&gpu, &model, matrix, 0)
+                        let result = sky
+                            .draw(
+                                camera,
+                                three::opengl::SkySettings {
+                                    sun_direction: light.direction,
+                                    exposure: light.exposure,
+                                    ..Default::default()
+                                },
+                            )
+                            .and_then(|_| map.update(&gpu, &model, matrix, 0))
                             .and_then(|shadow_calls| {
                                 gpu.draw_lit(&model, vp, light, Some(&map))
                                     .map(|stats| (shadow_calls, stats))
@@ -282,6 +292,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             let gl = cc.gl.clone().ok_or("Missing GL context")?;
             let gpu = unsafe { three::opengl::GlModel::upload(gl.clone(), &model) }
                 .map_err(std::io::Error::other)?;
+            let sky = unsafe { three::opengl::SkyRenderer::new(gl.clone()) }
+                .map_err(std::io::Error::other)?;
             let shadow = unsafe {
                 three::opengl::ShadowMap::new(gl, three::lighting::ShadowSettings::default())
             }
@@ -289,6 +301,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Ok(Box::new(Viewer {
                 model: Arc::new(model),
                 gpu: Arc::new(gpu),
+                sky: Arc::new(sky),
                 yaw: 0.7,
                 pitch: 0.4,
                 distance,

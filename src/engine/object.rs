@@ -53,7 +53,18 @@ impl GameObject {
         self.transform.rotation = rotation;
     }
     pub fn set_scale(&mut self, scale: Vec3) {
+        self.try_set_scale(scale);
+    }
+    /// Reject invalid/negative/zero scale without moving or mirroring the object.
+    pub fn try_set_scale(&mut self, scale: Vec3) -> bool {
+        if [scale.x, scale.y, scale.z]
+            .iter()
+            .any(|value| !value.is_finite() || *value <= 0.0)
+        {
+            return false;
+        }
         self.transform.scale = scale;
+        true
     }
     pub fn add_component<T: Component>(&mut self, component: T) -> &mut T {
         self.components.push(Box::new(component));

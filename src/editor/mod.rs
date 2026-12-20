@@ -219,6 +219,12 @@ impl EditorSession {
         }
     }
     pub fn scale_selected(&mut self, scale: Vec3) -> bool {
+        if [scale.x, scale.y, scale.z]
+            .iter()
+            .any(|value| !value.is_finite() || *value <= 0.)
+        {
+            return false;
+        }
         let Some((scene, object)) = self.selected_target() else {
             return false;
         };

@@ -48,8 +48,9 @@ impl SceneGraph {
             || local.y_axis.w != 0.0
             || local.z_axis.w != 0.0
             || local.w_axis.w != 1.0
+            || local.determinant() <= 0.0
         {
-            return Err("Expected finite affine matrix");
+            return Err("Expected finite, nonsingular, orientation-preserving affine matrix; bake reflections at import");
         }
         self.nodes.get_mut(id.0).ok_or("Unknown node")?.local = local;
         self.dirty = true;

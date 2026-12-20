@@ -1,11 +1,15 @@
 //! Owns GPU resources. The supplied OpenGL context must be current on this thread
 //! during construction, drawing and drop. Caller owns framebuffer/viewport/state.
-use crate::{batches, Aabb, Frustum, Mat4, Model};
+use crate::{Aabb, Frustum, Mat4, Model};
 use glow::HasContext;
 use std::sync::Arc;
+mod grid;
 mod shadow;
+mod sky;
 use crate::lighting::Lighting;
+pub use grid::GridRenderer;
 pub use shadow::ShadowMap;
+pub use sky::{SkyRenderer, SkySettings};
 
 struct GpuMesh {
     vao: glow::VertexArray,
@@ -186,7 +190,8 @@ impl GlModel {
         gl.depth_func(glow::LESS);
         gl.depth_mask(true);
         gl.disable(glow::BLEND);
-        gl.disable(glow::CULL_FACE); // Handles mirrored instances without splitting batches.
+        gl.enable(glow::CULL_FACE);
+        gl.cull_face(glow::BACK);
         gl.use_program(Some(self.program));
         for (name, value) in [
             ("sun_direction", light.direction.normalize()),
@@ -240,7 +245,8 @@ impl GlModel {
         );
         let mut stats = RenderStats::default();
         let frustum = Frustum::from_matrix(view_projection).ok_or("Invalid view projection")?;
-        for ((mesh, material), mut matrices) in batches(&model.instances) {
+        for ((mesh, material, mirrored), mut matrices) in crate::winding_batches(&model.instances) {
+            gl.front_face(if mirrored { glow::CW } else { glow::CCW });
             let mesh = self.meshes.get(mesh).ok_or("Invalid mesh handle")?;
             let submitted = matrices.len();
             matrices.retain(|matrix| {
@@ -386,7 +392,7 @@ in vec3 world_position;
 uniform vec3 sun_direction, sun_color, sky_color, ground_color;
 uniform float exposure;
 uniform bool has_shadow;
-uniform sampler2D shadow_map;
+uniform sampler2DShadow shadow_map;
 uniform mat4 light_matrix;
 uniform vec2 shadow_bias;
 out vec4 color;
@@ -400,8 +406,7 @@ float visibility(vec3 n) {
     float visible=0.0;
     for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
         vec2 sample_uv=coord.xy+vec2(x,y)*texel;
-        float depth=texture(shadow_map,sample_uv).r;
-        visible+=(coord.z-bias<=depth)?1.0:0.0;
+        visible+=any(lessThan(sample_uv,vec2(0.0)))||any(greaterThan(sample_uv,vec2(1.0)))?1.0:texture(shadow_map,vec3(sample_uv,coord.z-bias));
     }
     return visible/9.0;
 }

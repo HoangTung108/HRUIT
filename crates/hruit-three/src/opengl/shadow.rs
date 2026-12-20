@@ -62,14 +62,24 @@ impl ShadowMap {
             glow::PixelUnpackData::Slice(None),
         );
         for (name, value) in [
-            (glow::TEXTURE_MIN_FILTER, glow::NEAREST),
-            (glow::TEXTURE_MAG_FILTER, glow::NEAREST),
+            (glow::TEXTURE_MIN_FILTER, glow::LINEAR),
+            (glow::TEXTURE_MAG_FILTER, glow::LINEAR),
             (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE),
             (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE),
         ] {
             map.gl
                 .tex_parameter_i32(glow::TEXTURE_2D, name, value as i32);
         }
+        map.gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_COMPARE_MODE,
+            glow::COMPARE_REF_TO_TEXTURE as i32,
+        );
+        map.gl.tex_parameter_i32(
+            glow::TEXTURE_2D,
+            glow::TEXTURE_COMPARE_FUNC,
+            glow::LEQUAL as i32,
+        );
         map.gl
             .bind_framebuffer(glow::DRAW_FRAMEBUFFER, Some(framebuffer));
         map.gl.framebuffer_texture_2d(
@@ -143,7 +153,8 @@ impl ShadowMap {
         gl.enable(glow::DEPTH_TEST);
         gl.depth_func(glow::LESS);
         gl.depth_mask(true);
-        gl.disable(glow::CULL_FACE);
+        gl.enable(glow::CULL_FACE);
+        gl.cull_face(glow::BACK);
         gl.disable(glow::BLEND);
         gl.clear_depth_f32(1.0);
         gl.clear(glow::DEPTH_BUFFER_BIT);
@@ -157,7 +168,7 @@ impl ShadowMap {
         let result = (|| -> Result<usize, String> {
             let mut calls = 0;
             // Depth-only pass groups by mesh, independent of material.
-            let mut groups = std::collections::BTreeMap::<usize, Vec<[f32; 16]>>::new();
+            let mut groups = std::collections::BTreeMap::<(usize, bool), Vec<[f32; 16]>>::new();
             for instance in &model.instances {
                 let mesh = gpu.meshes.get(instance.mesh).ok_or("Invalid shadow mesh")?;
                 if mesh
@@ -166,12 +177,13 @@ impl ShadowMap {
                     .map_or(true, |b| frustum.intersects(b))
                 {
                     groups
-                        .entry(instance.mesh)
+                        .entry((instance.mesh, instance.world.determinant() < 0.))
                         .or_default()
                         .push(instance.world.to_cols_array());
                 }
             }
-            for (id, transforms) in groups {
+            for ((id, mirrored), transforms) in groups {
+                gl.front_face(if mirrored { glow::CW } else { glow::CCW });
                 let mesh = &gpu.meshes[id];
                 if transforms.len() > i32::MAX as usize {
                     return Err("Shadow instance limit exceeded".into());

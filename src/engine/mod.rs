@@ -6,6 +6,7 @@ pub mod components;
 pub mod debug;
 pub mod guit;
 pub mod input;
+pub mod light;
 pub mod object;
 pub mod physics;
 pub mod resources;

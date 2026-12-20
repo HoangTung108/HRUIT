@@ -6,7 +6,7 @@ use super::{
     ObjectId,
 };
 use crate::{
-    graphics::{Color, MaterialId, TextureId, Vec3},
+    graphics::{MaterialId, TextureId, Vec3},
     space::{Bounds, Transform3d},
 };
 
@@ -70,32 +70,7 @@ impl Default for MeshRendererComponent {
 }
 impl ComponentHooks for MeshRendererComponent {}
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum LightType {
-    Directional,
-    Point,
-    Spot,
-}
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LightComponent {
-    pub enabled: bool,
-    pub kind: LightType,
-    pub color: Color,
-    pub intensity: f32,
-    pub range: f32,
-}
-impl Default for LightComponent {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            kind: LightType::Directional,
-            color: Color::WHITE,
-            intensity: 1.0,
-            range: 10.0,
-        }
-    }
-}
-impl ComponentHooks for LightComponent {}
+pub use super::light::{LightComponent, LightType};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RigidbodyComponent {

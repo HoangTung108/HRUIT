@@ -61,6 +61,37 @@ impl Scene {
     pub fn objects(&self) -> impl Iterator<Item = &GameObject> {
         self.objects.iter()
     }
+    /// Full affine hierarchy transform; unlike decomposed TRS this preserves shear.
+    pub fn world_matrix(&self, id: ObjectId) -> Option<hruit_three::Mat4> {
+        use hruit_three::{Mat4, Quat, Vec3};
+        let mut matrix = Mat4::IDENTITY;
+        let mut cursor = Some(id);
+        for _ in 0..=self.objects.len() {
+            let Some(id) = cursor else {
+                return Some(matrix);
+            };
+            let object = self.get(id)?;
+            let local = object.transform();
+            let rotation = Quat::from_xyzw(
+                local.rotation.x,
+                local.rotation.y,
+                local.rotation.z,
+                local.rotation.w,
+            )
+            .normalize();
+            matrix = Mat4::from_scale_rotation_translation(
+                Vec3::new(local.scale.x, local.scale.y, local.scale.z),
+                rotation,
+                Vec3::new(
+                    local.translation.x,
+                    local.translation.y,
+                    local.translation.z,
+                ),
+            ) * matrix;
+            cursor = object.parent();
+        }
+        None
+    }
     /// Returns the composed world transform, including all parents.
     pub fn world_transform(&self, id: ObjectId) -> Option<Transform3d> {
         self.world_transform_inner(id, 0)

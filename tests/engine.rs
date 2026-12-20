@@ -2,6 +2,61 @@ use hruit::editor::EditorSession;
 use hruit::engine::{Application, ComponentContext, ComponentHooks, Engine, Resources};
 use hruit::graphics::{Quat, Vec3};
 
+#[test]
+fn invalid_scale_is_rejected_without_moving_object_or_creating_undo() {
+    let mut editor = EditorSession::new();
+    let scene = editor.scenes.create("Scale");
+    let id = editor.scenes.get_mut(scene).unwrap().spawn("Cube");
+    editor.select(scene, id);
+    for scale in [
+        Vec3::new(-1., 1., 1.),
+        Vec3::ZERO,
+        Vec3::new(f32::NAN, 1., 1.),
+    ] {
+        assert!(!editor.scale_selected(scale));
+        assert!(!editor
+            .scenes
+            .get_mut(scene)
+            .unwrap()
+            .get_mut(id)
+            .unwrap()
+            .try_set_scale(scale));
+    }
+    assert!(!editor.can_undo());
+    let object = editor.scenes.get(scene).unwrap().get(id).unwrap();
+    assert_eq!(object.transform().scale, Vec3::new(1., 1., 1.));
+    assert_eq!(object.transform().translation, Vec3::ZERO);
+}
+
+#[test]
+fn world_matrix_preserves_nonuniform_parent_scale_with_rotated_child() {
+    let mut scenes = hruit::engine::SceneManager::default();
+    let sid = scenes.create("Affine");
+    let scene = scenes.get_mut(sid).unwrap();
+    let parent = scene.spawn("Parent");
+    let child = scene.spawn("Child");
+    scene
+        .get_mut(parent)
+        .unwrap()
+        .set_scale(Vec3::new(2., 1., 3.));
+    scene
+        .get_mut(child)
+        .unwrap()
+        .set_rotation(Quat::from_axis_angle(Vec3::new(0., 0., 1.), 0.7));
+    scene.set_parent(child, Some(parent));
+    let expected = hruit::three::Mat4::from_scale(hruit::three::Vec3::new(2., 1., 3.))
+        * hruit::three::Mat4::from_rotation_z(0.7);
+    for (actual, expected) in scene
+        .world_matrix(child)
+        .unwrap()
+        .to_cols_array()
+        .into_iter()
+        .zip(expected.to_cols_array())
+    {
+        assert!((actual - expected).abs() < 0.00001);
+    }
+}
+
 struct Counter(u32);
 impl ComponentHooks for Counter {
     fn on_update(&mut self, _: &mut ComponentContext) {

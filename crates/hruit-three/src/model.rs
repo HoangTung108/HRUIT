@@ -264,5 +264,6 @@ pub fn load_glb(bytes: &[u8]) -> Result<Model, String> {
     for node in scene.nodes() {
         visit(node, Mat4::IDENTITY, 0, &mapping, &mut model.instances)?;
     }
+    crate::import_space::normalize_model(&mut model, crate::import_space::SourceSpace::engine())?;
     Ok(model)
 }
