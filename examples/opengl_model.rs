@@ -5,7 +5,7 @@ use eframe::{
     glow::{self, HasContext},
 };
 use hruit::three::{self, Mat4, Model, Vec3};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 struct Viewer {
     model: Arc<Model>,
@@ -15,6 +15,12 @@ struct Viewer {
     distance: f32,
     target: Vec3,
     selected: Option<usize>,
+    shadow: Arc<Mutex<three::opengl::ShadowMap>>,
+    light: three::lighting::Lighting,
+    bounds: three::Aabb,
+    shadows: bool,
+    sun_angle: f32,
+    report: Arc<Mutex<String>>,
 }
 impl eframe::App for Viewer {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
@@ -31,7 +37,18 @@ impl eframe::App for Viewer {
                     .map(|index| format!("Selected instance: {index}"))
                     .unwrap_or_else(|| "Click a model to pick its triangle surface".into()),
             );
+            ui.horizontal(|ui| {
+                ui.checkbox(&mut self.shadows, "Realtime shadows");
+                ui.add(egui::Slider::new(&mut self.sun_angle, 0.0..=6.28).text("Sun azimuth"));
+                ui.add(
+                    egui::Slider::new(&mut self.light.intensity, 0.0..=5.0).text("Sun intensity"),
+                );
+                ui.add(egui::Slider::new(&mut self.light.exposure, 0.1..=3.0).text("Exposure"));
+            });
+            ui.label(self.report.lock().unwrap().as_str());
         });
+        self.light.direction =
+            Vec3::new(self.sun_angle.cos(), 0.65, self.sun_angle.sin()).normalize();
         egui::CentralPanel::default().show(ctx, |ui| {
             let (rect, response) =
                 ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
@@ -76,6 +93,12 @@ impl eframe::App for Viewer {
             }
             let gpu = self.gpu.clone();
             let model = self.model.clone();
+            let shadow = self.shadow.clone();
+            let light = self.light;
+            let shadows = self.shadows;
+            let matrix = light.shadow_matrix(self.bounds).unwrap();
+            let report = self.report.clone();
+            let report_context = ctx.clone();
             ui.painter().add(egui::PaintCallback {
                 rect,
                 callback: Arc::new(eframe::egui_glow::CallbackFn::new(
@@ -83,7 +106,26 @@ impl eframe::App for Viewer {
                         let gl = painter.gl();
                         gl.clear_color(0.10, 0.15, 0.19, 1.0);
                         gl.clear(glow::COLOR_BUFFER_BIT | glow::DEPTH_BUFFER_BIT);
-                        let _ = gpu.draw(&model, vp);
+                        let mut map = shadow.lock().unwrap();
+                        map.settings.enabled = shadows;
+                        let result = map
+                            .update(&gpu, &model, matrix, 0)
+                            .and_then(|shadow_calls| {
+                                gpu.draw_lit(&model, vp, light, Some(&map))
+                                    .map(|stats| (shadow_calls, stats))
+                            });
+                        let message = match result {
+                            Ok((shadow_calls, stats)) => format!(
+                                "Color draws: {} | Shadow draws: {} | Culled: {}",
+                                stats.draw_calls, shadow_calls, stats.culled
+                            ),
+                            Err(error) => format!("Render error: {error}"),
+                        };
+                        let mut report = report.lock().unwrap();
+                        if *report != message {
+                            *report = message;
+                            report_context.request_repaint();
+                        }
                     },
                 )),
             });
@@ -101,18 +143,33 @@ fn demo() -> Model {
         [1., 1., 1.],
         [-1., 1., 1.],
     ];
-    let vertices = positions
-        .into_iter()
-        .map(|position| three::Vertex {
-            uv: [position[0] * 0.5 + 0.5, position[1] * 0.5 + 0.5],
-            position,
-            normal: Vec3::from(position).normalize().to_array(),
-        })
-        .collect();
     let indices = vec![
         0, 2, 1, 0, 3, 2, 4, 5, 6, 4, 6, 7, 0, 1, 5, 0, 5, 4, 3, 7, 6, 3, 6, 2, 1, 2, 6, 1, 6, 5,
         0, 4, 7, 0, 7, 3,
     ];
+    let mut vertices = Vec::with_capacity(indices.len());
+    for face in indices.chunks_exact(3) {
+        let a = Vec3::from(positions[face[0]]);
+        let b = Vec3::from(positions[face[1]]);
+        let c = Vec3::from(positions[face[2]]);
+        let normal = (b - a).cross(c - a).normalize();
+        for index in face {
+            let position = positions[*index];
+            let uv = if normal.x.abs() > 0.5 {
+                [position[2], position[1]]
+            } else if normal.y.abs() > 0.5 {
+                [position[0], position[2]]
+            } else {
+                [position[0], position[1]]
+            };
+            vertices.push(three::Vertex {
+                position,
+                normal: normal.to_array(),
+                uv: [uv[0] * 0.5 + 0.5, uv[1] * 0.5 + 0.5],
+            });
+        }
+    }
+    let indices = (0..vertices.len() as u32).collect();
     Model {
         textures: vec![three::Texture {
             width: 2,
@@ -142,7 +199,7 @@ fn demo() -> Model {
     }
 }
 fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let model = if let Some(path) = std::env::args_os().nth(1) {
+    let mut model = if let Some(path) = std::env::args_os().nth(1) {
         use std::io::Read;
         let mut bytes = Vec::new();
         std::fs::File::open(path)?
@@ -171,6 +228,48 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     } else {
         5.0
     };
+    let extent = if low.is_finite() {
+        (high - low).length().max(2.0) * 0.6
+    } else {
+        5.0
+    };
+    let floor_y = if low.is_finite() { low.y - 0.02 } else { -1.0 };
+    let mesh = model.meshes.len();
+    let material = model.materials.len();
+    model.meshes.push(three::Mesh {
+        vertices: [
+            [-extent, floor_y, -extent],
+            [extent, floor_y, -extent],
+            [extent, floor_y, extent],
+            [-extent, floor_y, extent],
+        ]
+        .into_iter()
+        .map(|position| three::Vertex {
+            position,
+            normal: [0., 1., 0.],
+            uv: [0., 0.],
+        })
+        .collect(),
+        indices: vec![0, 2, 1, 0, 3, 2],
+    });
+    model.materials.push(three::Material {
+        base_color: [0.35, 0.38, 0.32, 1.0],
+        metallic: 0.,
+        roughness: 1.,
+        base_texture: None,
+    });
+    let floor_center = Vec3::new(target.x, 0., target.z);
+    model.instances.push(three::Instance {
+        mesh,
+        material,
+        world: Mat4::from_translation(floor_center),
+    });
+    let floor_low = Vec3::new(target.x - extent, floor_y, target.z - extent);
+    let floor_high = Vec3::new(target.x + extent, floor_y, target.z + extent);
+    let bounds = three::Aabb {
+        min: low.min(floor_low),
+        max: high.max(floor_high),
+    };
     let options = eframe::NativeOptions {
         renderer: eframe::Renderer::Glow,
         depth_buffer: 24,
@@ -181,8 +280,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         options,
         Box::new(move |cc| {
             let gl = cc.gl.clone().ok_or("Missing GL context")?;
-            let gpu = unsafe { three::opengl::GlModel::upload(gl, &model) }
+            let gpu = unsafe { three::opengl::GlModel::upload(gl.clone(), &model) }
                 .map_err(std::io::Error::other)?;
+            let shadow = unsafe {
+                three::opengl::ShadowMap::new(gl, three::lighting::ShadowSettings::default())
+            }
+            .map_err(std::io::Error::other)?;
             Ok(Box::new(Viewer {
                 model: Arc::new(model),
                 gpu: Arc::new(gpu),
@@ -191,6 +294,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 distance,
                 target,
                 selected: None,
+                shadow: Arc::new(Mutex::new(shadow)),
+                light: Default::default(),
+                bounds,
+                shadows: true,
+                sun_angle: 0.7,
+                report: Arc::new(Mutex::new(String::new())),
             }))
         }),
     )?;

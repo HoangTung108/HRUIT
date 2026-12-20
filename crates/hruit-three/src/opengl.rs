@@ -4,8 +4,8 @@ use crate::{batches, Aabb, Frustum, Mat4, Model};
 use glow::HasContext;
 use std::sync::Arc;
 mod shadow;
-pub use shadow::ShadowMap;
 use crate::lighting::Lighting;
+pub use shadow::ShadowMap;
 
 struct GpuMesh {
     vao: glow::VertexArray,
@@ -168,12 +168,18 @@ impl GlModel {
     /// Original GL context must be current. Target framebuffer must have depth.
     /// Mutates GL state; restore state before drawing another UI/backend.
     pub unsafe fn draw(&self, model: &Model, view_projection: Mat4) -> Result<RenderStats, String> {
-        self.draw_lit(model,view_projection,Lighting::default(),None)
+        self.draw_lit(model, view_projection, Lighting::default(), None)
     }
     /// Draws with configurable sun/hemisphere light and an optional prepared shadow map.
     /// # Safety
     /// Same current-context and framebuffer requirements as `draw`.
-    pub unsafe fn draw_lit(&self, model:&Model,view_projection:Mat4,light:Lighting,shadow:Option<&ShadowMap>)->Result<RenderStats,String> {
+    pub unsafe fn draw_lit(
+        &self,
+        model: &Model,
+        view_projection: Mat4,
+        light: Lighting,
+        shadow: Option<&ShadowMap>,
+    ) -> Result<RenderStats, String> {
         light.validate()?;
         let gl = &self.gl;
         gl.enable(glow::DEPTH_TEST);
@@ -182,19 +188,49 @@ impl GlModel {
         gl.disable(glow::BLEND);
         gl.disable(glow::CULL_FACE); // Handles mirrored instances without splitting batches.
         gl.use_program(Some(self.program));
-        for (name,value) in [("sun_direction",light.direction.normalize()),("sun_color",light.color*light.intensity),("sky_color",light.sky),("ground_color",light.ground)] {
-            gl.uniform_3_f32_slice(gl.get_uniform_location(self.program,name).as_ref(),&value.to_array());
+        for (name, value) in [
+            ("sun_direction", light.direction.normalize()),
+            ("sun_color", light.color * light.intensity),
+            ("sky_color", light.sky),
+            ("ground_color", light.ground),
+        ] {
+            gl.uniform_3_f32_slice(
+                gl.get_uniform_location(self.program, name).as_ref(),
+                &value.to_array(),
+            );
         }
-        gl.uniform_1_f32(gl.get_uniform_location(self.program,"exposure").as_ref(),light.exposure);
-        let shadow=shadow.filter(|map|map.settings.enabled && map.ready());
-        gl.uniform_1_i32(gl.get_uniform_location(self.program,"has_shadow").as_ref(),i32::from(shadow.is_some()));
-        if let Some(map)=shadow {
+        gl.uniform_1_f32(
+            gl.get_uniform_location(self.program, "exposure").as_ref(),
+            light.exposure,
+        );
+        let shadow = shadow.filter(|map| map.settings.enabled && map.ready());
+        if shadow.is_some_and(|map| !Arc::ptr_eq(&self.gl, &map.gl)) {
+            return Err("Shadow context mismatch".into());
+        }
+        gl.uniform_1_i32(
+            gl.get_uniform_location(self.program, "has_shadow").as_ref(),
+            i32::from(shadow.is_some()),
+        );
+        if let Some(map) = shadow {
             gl.active_texture(glow::TEXTURE1);
-            gl.bind_texture(glow::TEXTURE_2D,Some(map.texture));
-            gl.bind_sampler(1,None);
-            gl.uniform_1_i32(gl.get_uniform_location(self.program,"shadow_map").as_ref(),1);
-            gl.uniform_matrix_4_f32_slice(gl.get_uniform_location(self.program,"light_matrix").as_ref(),false,&map.matrix.to_cols_array());
-            gl.uniform_2_f32(gl.get_uniform_location(self.program,"shadow_bias").as_ref(),map.settings.bias,map.settings.slope_bias);
+            gl.bind_texture(glow::TEXTURE_2D, Some(map.texture));
+            gl.bind_sampler(1, None);
+            gl.uniform_1_i32(
+                gl.get_uniform_location(self.program, "shadow_map").as_ref(),
+                1,
+            );
+            gl.uniform_matrix_4_f32_slice(
+                gl.get_uniform_location(self.program, "light_matrix")
+                    .as_ref(),
+                false,
+                &map.matrix.to_cols_array(),
+            );
+            gl.uniform_2_f32(
+                gl.get_uniform_location(self.program, "shadow_bias")
+                    .as_ref(),
+                map.settings.bias,
+                map.settings.slope_bias,
+            );
         }
         gl.uniform_matrix_4_f32_slice(
             gl.get_uniform_location(self.program, "view_projection")
@@ -291,9 +327,13 @@ impl Drop for GlModel {
 }
 
 unsafe fn program(gl: &glow::Context) -> Result<glow::Program, String> {
-    program_sources(gl,VERTEX,FRAGMENT)
+    program_sources(gl, VERTEX, FRAGMENT)
 }
-unsafe fn program_sources(gl:&glow::Context,vertex:&str,fragment:&str)->Result<glow::Program,String> {
+unsafe fn program_sources(
+    gl: &glow::Context,
+    vertex: &str,
+    fragment: &str,
+) -> Result<glow::Program, String> {
     let program = gl.create_program()?;
     for (kind, source) in [
         (glow::VERTEX_SHADER, vertex),
