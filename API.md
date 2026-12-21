@@ -20,6 +20,12 @@
 `Engine::run_forever(&mut self, app)` — chạy đến khi có yêu cầu thoát.
 `Engine::request_exit()` — yêu cầu dừng vòng lặp.
 `Engine::exit_requested() -> bool` — kiểm tra yêu cầu dừng.
+`Engine::paused() -> bool` — kiểm tra trạng thái pause.
+`Engine::pause()` — dừng update/physics nhưng vẫn xử lý callback.
+`Engine::resume()` — tiếp tục update/physics.
+`Engine::set_time_scale(scale)` — đặt tốc độ thời gian, clamp tối thiểu 0.
+`Engine::set_fixed_delta(seconds)` — đặt fixed timestep an toàn.
+`Engine::set_max_fixed_steps(steps)` — giới hạn fixed step mỗi frame để tránh spiral of death.
 `Engine::scenes` — `SceneManager` quản lý scene.
 `Engine::time` — trạng thái thời gian runtime.
 `Engine::resources` — kho resource typed `Send + Sync`.
@@ -45,9 +51,15 @@
 `SceneManager::get(id) -> Option<&Scene>` — truy vấn scene theo ID.
 `SceneManager::get_mut(id) -> Option<&mut Scene>` — truy vấn scene có thể sửa.
 `SceneManager::len() -> usize` — số scene.
+`SceneManager::scenes()` — duyệt toàn bộ scene.
+`SceneManager::find_by_name(name)` — tìm scene theo tên.
 
 ## Scene
 
+`Scene::name() -> &str` — lấy tên scene.
+`Scene::set_name(name)` — đổi tên scene.
+`Scene::object_count() -> usize` — số object trong scene.
+`Scene::active_objects()` — duyệt object đang active.
 `Scene::spawn(name) -> ObjectId` — tạo GameObject.
 `Scene::get(id) -> Option<&GameObject>` — lấy object bất biến.
 `Scene::contains(id) -> bool` — kiểm tra object còn tồn tại.
@@ -58,6 +70,7 @@
 `Scene::set_parent(child, parent) -> bool` — đặt parent và chống vòng lặp hierarchy.
 `Scene::children(parent) -> Iterator` — duyệt object con.
 `Scene::objects() -> Iterator` — duyệt toàn bộ object.
+`Scene::objects_mut() -> Iterator` — duyệt object mutable.
 `Scene::find_by_name(name)` — tìm object đầu tiên theo tên.
 `Scene::find_by_name_mut(name)` — tìm object mutable theo tên.
 `Scene::find_by_tag(tag)` — duyệt object theo tag.
@@ -230,6 +243,13 @@ create_script("scripts/PlayerController.rs", "PlayerController")?;
 `engine::three::DirectionalLight` — ánh sáng hướng.
 `engine::three::PointLight` — ánh sáng điểm.
 `engine::three::SpotLight` — ánh sáng spot.
+`Lighting::ambient(normal)` — ánh sáng môi trường phủ toàn không gian theo hemisphere.
+`Lighting::direct(normal)` — irradiance trực tiếp từ sun.
+`Lighting::evaluate(normal)` — tổng ambient và direct trước material/shadow.
+`ShadowSettings` — cấu hình shadow map bounded, mặc định PCF 3x3 tent filter 9 mẫu.
+`ShadowSettings::bias` — chống shadow acne.
+`ShadowSettings::slope_bias` — bias theo góc bề mặt.
+`ShadowSettings::resolution` — độ phân giải shadow map, giới hạn 256..4096.
 
 ## Graphics và space
 
@@ -298,6 +318,11 @@ create_script("scripts/PlayerController.rs", "PlayerController")?;
 `ResourceRegistry::insert(path, kind, bytes)` — thêm tài nguyên bounded.
 `ResourceRegistry::load_file(root, relative, kind)` — đọc tài nguyên path-safe.
 `ResourceRegistry::get(id)` — truy vấn entry.
+`ResourceRegistry::contains(id) -> bool` — kiểm tra resource tồn tại.
+`ResourceRegistry::find_path(path)` — tìm resource theo relative path.
+`ResourceRegistry::find_kind(kind)` — duyệt resource theo loại.
+`ResourceRegistry::remove(id)` — xóa resource khỏi registry.
+`ResourceRegistry::clear()` — xóa toàn bộ registry.
 `ResourceRegistry::len()` — số resource.
 
 ## GUI facade

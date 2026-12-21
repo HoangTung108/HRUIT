@@ -23,6 +23,12 @@ impl Default for Lighting {
     }
 }
 impl Lighting {
+    /// Returns the world-space ambient/hemisphere contribution for any surface normal.
+    pub fn ambient(self, normal: Vec3) -> Vec3 { let n = normal.normalize(); self.ground.lerp(self.sky, n.y * 0.5 + 0.5) }
+    /// Returns direct sun irradiance for a normalized surface normal.
+    pub fn direct(self, normal: Vec3) -> Vec3 { let n=normal.normalize(); self.color * (n.dot(self.direction.normalize()).max(0.0) * self.intensity) }
+    /// Evaluates global lighting before material/shadow modulation.
+    pub fn evaluate(self, normal: Vec3) -> Vec3 { self.ambient(normal) + self.direct(normal) }
     pub fn validate(self) -> Result<(), &'static str> {
         if !self.direction.is_finite()
             || self.direction.length_squared() < 1e-10

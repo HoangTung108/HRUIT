@@ -110,6 +110,11 @@ impl ResourceRegistry {
     pub fn get(&self, id: ResourceId) -> Option<&ResourceEntry> {
         self.entries.get(&id)
     }
+    pub fn contains(&self, id: ResourceId) -> bool { self.entries.contains_key(&id) }
+    pub fn find_path(&self, path: impl AsRef<Path>) -> Option<&ResourceEntry> { self.entries.values().find(|entry| entry.path == path.as_ref()) }
+    pub fn find_kind(&self, kind: ResourceKind) -> impl Iterator<Item = &ResourceEntry> { self.entries.values().filter(move |entry| entry.kind == kind) }
+    pub fn remove(&mut self, id: ResourceId) -> Option<ResourceEntry> { self.entries.remove(&id) }
+    pub fn clear(&mut self) { self.entries.clear(); }
     pub fn len(&self) -> usize {
         self.entries.len()
     }

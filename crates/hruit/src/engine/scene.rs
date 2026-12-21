@@ -21,6 +21,10 @@ impl Scene {
             next_id: 1,
         }
     }
+    pub fn name(&self) -> &str { &self.name }
+    pub fn set_name(&mut self, name: impl Into<String>) { self.name = name.into(); }
+    pub fn object_count(&self) -> usize { self.objects.len() }
+    pub fn active_objects(&self) -> impl Iterator<Item = &GameObject> { self.objects.iter().filter(|o| o.active()) }
     pub fn spawn(&mut self, name: impl Into<String>) -> ObjectId {
         let id = ObjectId(self.next_id);
         self.next_id = self.next_id.saturating_add(1);
@@ -73,6 +77,7 @@ impl Scene {
     pub fn objects(&self) -> impl Iterator<Item = &GameObject> {
         self.objects.iter()
     }
+    pub fn objects_mut(&mut self) -> impl Iterator<Item = &mut GameObject> { self.objects.iter_mut() }
     pub fn find_by_name(&self, name: &str) -> Option<&GameObject> { self.objects.iter().find(|o| o.name() == name) }
     pub fn find_by_name_mut(&mut self, name: &str) -> Option<&mut GameObject> { self.objects.iter_mut().find(|o| o.name() == name) }
     pub fn find_by_tag(&self, tag: &str) -> impl Iterator<Item = &GameObject> { let tag = tag.to_owned(); self.objects.iter().filter(move |o| o.compare_tag(&tag)) }
@@ -179,4 +184,6 @@ impl SceneManager {
     pub fn len(&self) -> usize {
         self.scenes.len()
     }
+    pub fn scenes(&self) -> impl Iterator<Item = &Scene> { self.scenes.iter() }
+    pub fn find_by_name(&self, name: &str) -> Option<&Scene> { self.scenes.iter().find(|scene| scene.name == name) }
 }

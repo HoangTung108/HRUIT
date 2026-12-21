@@ -406,11 +406,14 @@ float visibility(vec3 n) {
     float bias=max(shadow_bias.x,shadow_bias.y*(1.0-max(dot(n,sun_direction),0.0)));
     vec2 texel=1.0/vec2(textureSize(shadow_map,0));
     float visible=0.0;
+    float weight_sum=0.0;
     for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++) {
         vec2 sample_uv=coord.xy+vec2(x,y)*texel;
-        visible+=any(lessThan(sample_uv,vec2(0.0)))||any(greaterThan(sample_uv,vec2(1.0)))?1.0:texture(shadow_map,vec3(sample_uv,coord.z-bias));
+        float weight=(x==0?2.0:1.0)*(y==0?2.0:1.0);
+        visible+=weight*(any(lessThan(sample_uv,vec2(0.0)))||any(greaterThan(sample_uv,vec2(1.0)))?1.0:texture(shadow_map,vec3(sample_uv,coord.z-bias)));
+        weight_sum+=weight;
     }
-    return visible/9.0;
+    return visible/weight_sum;
 }
 void main(){
     vec3 n=normalize(world_normal);
