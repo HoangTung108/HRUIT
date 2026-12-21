@@ -63,6 +63,10 @@ impl GameObject {
     pub fn position(&self) -> Vec3 { self.transform.translation }
     pub fn rotation(&self) -> Quat { self.transform.rotation }
     pub fn scale(&self) -> Vec3 { self.transform.scale }
+    pub fn forward(&self) -> Vec3 { self.transform.rotation.rotate_vec3(Vec3::new(0.0, 0.0, 1.0)).normalized() }
+    pub fn up(&self) -> Vec3 { self.transform.rotation.rotate_vec3(Vec3::Y).normalized() }
+    pub fn right(&self) -> Vec3 { self.transform.rotation.rotate_vec3(Vec3::X).normalized() }
+    pub fn down(&self) -> Vec3 {self.transform.rotation.rotate_vec3(Vec3::Y.scaled(-1.0)).normalized()}
     pub fn set_position(&mut self, position: Vec3) {
         self.transform.translation = position;
     }

@@ -1,6 +1,7 @@
 //! Unity-inspired runtime API implemented with Rust ownership and handles.
 
 pub mod application;
+pub use crate::graphics::{Vec2 as Vector2, Vec3 as Vector3, Quat as Quaternion};
 pub mod collider;
 pub mod component;
 pub mod components;

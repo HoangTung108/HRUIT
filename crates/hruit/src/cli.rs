@@ -2,7 +2,6 @@
 
 use crate::{
     build::{BuildOptions, BuildProfile, BuildSystem, BuildTarget},
-    cpp::{self, CxxBuildOptions, CxxProfile},
     hra::{HraOptions, HraPackage},
     package::{package_app, AppBuildOptions},
 };
@@ -13,7 +12,6 @@ pub enum CliError {
     Usage(String),
     Build(crate::build::BuildError),
     Package(crate::package::PackageError),
-    Cxx(crate::cpp::CxxError),
 }
 impl std::fmt::Display for CliError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -21,7 +19,6 @@ impl std::fmt::Display for CliError {
             Self::Usage(s) => f.write_str(s),
             Self::Build(e) => e.fmt(f),
             Self::Package(e) => e.fmt(f),
-            Self::Cxx(e) => e.fmt(f),
         }
     }
 }
@@ -36,16 +33,11 @@ impl From<crate::package::PackageError> for CliError {
         Self::Package(value)
     }
 }
-impl From<crate::cpp::CxxError> for CliError {
-    fn from(value: crate::cpp::CxxError) -> Self {
-        Self::Cxx(value)
-    }
-}
 impl CliError {
     pub fn exit_code(&self) -> i32 {
         match self {
             Self::Usage(_) => 2,
-            Self::Cxx(_) | Self::Build(_) | Self::Package(_) => 1,
+            Self::Build(_) | Self::Package(_) => 1,
         }
     }
 }
@@ -230,23 +222,6 @@ pub fn run(mut args: impl Iterator<Item = OsString>) -> Result<(), CliError> {
             println!("executable: {}", report.executable.display());
             Ok(())
         }
-        "cpp-build" => {
-            let report = cpp::build(
-                "cpp",
-                &CxxBuildOptions {
-                    profile: if profile == BuildProfile::Release {
-                        CxxProfile::Release
-                    } else {
-                        CxxProfile::Debug
-                    },
-                    ..Default::default()
-                },
-            )
-            .map_err(CliError::Cxx)?;
-            print_output(&report.output);
-            println!("C++ build: {}", report.build_dir.display());
-            Ok(())
-        }
         "hra-pack" => {
             let mut archive = HraPackage::new();
             archive
@@ -272,7 +247,7 @@ fn print_output(output: &std::process::Output) {
     eprint!("{}", String::from_utf8_lossy(&output.stderr));
 }
 fn help_text() -> &'static str {
-    "hruit <check|build|run|package|app-build|cpp-build|hra-pack> [--release] [--locked] [--offline]\n  --project <dir> --bin <name> | --example <name> --features <a,b>\n  package/app-build: --output <new-dir> --assets <dir> --runtime <file> (repeatable) --scene <json>\n  bin hruit-player includes a default startup scene unless --scene is specified\n  run forwards arguments after --\n  HRA is Hruit's application/resource archive"
+    "hruit <check|build|run|package|app-build|hra-pack> [--release] [--locked] [--offline]\n  --project <dir> --bin <name> | --example <name> --features <a,b>\n  package/app-build: --output <new-dir> --assets <dir> --runtime <file> (repeatable) --scene <json>\n  bin hruit-player includes a default startup scene unless --scene is specified\n  run forwards arguments after --\n  HRA is Hruit's application/resource archive"
 }
 fn print_help() {
     println!("{help}", help = help_text());

@@ -1,5 +1,20 @@
 # Hruit Engine API Reference
 
+## Rust math operators
+
+`use hruit::engine::{Vector2, Vector3, Quaternion};` — runtime math aliases.
+
+`position += direction * speed * delta;` — vector addition and scalar multiplication.
+
+`position -= offset; position *= 2.0; position /= 2.0;` — compound assignments.
+
+`-Vector3::Y` — negate direction.
+
+`rotation * direction` — rotate vector; `rotation * other_rotation` — compose rotations.
+
+Scalar division follows f32 IEEE-754 semantics, including infinity/NaN on zero division.
+
+
 ## Cách import thống nhất
 
 `use hruit::engine::*;` — import runtime, Three và GUI facade.
@@ -101,6 +116,9 @@
 `GameObject::position() -> Vec3` — lấy vị trí.
 `GameObject::rotation() -> Quat` — lấy rotation.
 `GameObject::scale() -> Vec3` — lấy scale.
+`GameObject::forward() -> Vec3` — hướng trước theo rotation.
+`GameObject::up() -> Vec3` — hướng lên theo rotation.
+`GameObject::right() -> Vec3` — hướng phải theo rotation.
 `GameObject::set_position(position)` — đặt vị trí.
 `GameObject::translate(delta)` — dịch chuyển tương đối.
 `GameObject::set_rotation(rotation)` — đặt quaternion rotation.

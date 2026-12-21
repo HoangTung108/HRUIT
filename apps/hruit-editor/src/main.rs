@@ -356,9 +356,11 @@ impl eframe::App for EditorClient {
         draw_toolbar(ctx, self);
         draw_editor_status(ctx, self);
         self.update_physics();
+        draw_project(ctx, self);
+        // egui panel order: top/bottom panels first, side panels second,
+        // CentralPanel last. Reversing this makes Hierarchy consume the view.
         draw_hierarchy(ctx, self);
         draw_inspector(ctx, self);
-        draw_project(ctx, self);
         egui::CentralPanel::default().show(ctx, |ui| {
             draw_viewport(ui, self);
         });
@@ -760,11 +762,17 @@ fn draw_viewport_panel(ui: &mut egui::Ui, client: &mut EditorClient, panel_tab: 
         client.editor.camera.zoom(scroll.signum());
     }
     let painter = ui.painter();
-    let view_camera = if panel_tab == ViewTab::Scene {
+    let mut view_camera = if panel_tab == ViewTab::Scene {
         client.editor.camera.camera()
     } else {
         client.runtime_game_camera()
     };
+    // The panel can resize every frame. Keep projection, picking and render viewport
+    // identical so the view cannot stretch or drift after docking/layout changes.
+    view_camera.viewport = hruit::renderer::Viewport::new(
+        rect.width().round().max(1.0) as u32,
+        rect.height().round().max(1.0) as u32,
+    );
     if panel_tab == ViewTab::Game
         && !client
             .editor

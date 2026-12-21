@@ -9,11 +9,9 @@ pub mod cli;
 pub mod core;
 pub mod engine;
 pub mod graphics;
-pub use core::{build, console, cpp, hra, package, perf, player};
+pub use core::{build, console, hra, package, perf, player};
 pub mod editor;
 pub use engine::{guit, physics};
 pub mod platform;
-#[cfg(feature = "desktop-sdl2-opengl")]
-pub use platform::opengl;
 pub mod renderer;
 pub mod space;

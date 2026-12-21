@@ -1,4 +1,1 @@
-//! Optional platform backends.
-
-#[cfg(feature = "desktop-sdl2-opengl")]
-pub mod opengl;
+//! Platform integration uses the desktop eframe/glow backend.

@@ -1,3 +1,27 @@
+// Scalar arithmetic follows the same IEEE-754 semantics as f32.
+impl std::ops::Add for Vec2 { type Output=Self; fn add(self,rhs:Self)->Self { Self { x:self.x+rhs.x,y:self.y+rhs.y } } }
+impl std::ops::Sub for Vec2 { type Output=Self; fn sub(self,rhs:Self)->Self { Self { x:self.x-rhs.x,y:self.y-rhs.y } } }
+impl std::ops::Neg for Vec2 { type Output=Self; fn neg(self)->Self { Self { x:-self.x,y:-self.y } } }
+impl std::ops::Mul<f32> for Vec2 { type Output=Self; fn mul(self,rhs:f32)->Self { Self { x:self.x*rhs,y:self.y*rhs } } }
+impl std::ops::Div<f32> for Vec2 { type Output=Self; fn div(self,rhs:f32)->Self { Self { x:self.x/rhs,y:self.y/rhs } } }
+impl std::ops::Mul<Vec2> for f32 { type Output=Vec2; fn mul(self,rhs:Vec2)->Vec2 { rhs*self } }
+impl std::ops::AddAssign<Self> for Vec2 { fn add_assign(&mut self,rhs:Self) { *self=*self+rhs; } }
+impl std::ops::SubAssign<Self> for Vec2 { fn sub_assign(&mut self,rhs:Self) { *self=*self-rhs; } }
+impl std::ops::MulAssign<f32> for Vec2 { fn mul_assign(&mut self,rhs:f32) { *self=*self*rhs; } }
+impl std::ops::DivAssign<f32> for Vec2 { fn div_assign(&mut self,rhs:f32) { *self=*self/rhs; } }
+impl std::ops::Add for Vec3 { type Output=Self; fn add(self,rhs:Self)->Self { Self { x:self.x+rhs.x,y:self.y+rhs.y,z:self.z+rhs.z } } }
+impl std::ops::Sub for Vec3 { type Output=Self; fn sub(self,rhs:Self)->Self { Self { x:self.x-rhs.x,y:self.y-rhs.y,z:self.z-rhs.z } } }
+impl std::ops::Neg for Vec3 { type Output=Self; fn neg(self)->Self { Self { x:-self.x,y:-self.y,z:-self.z } } }
+impl std::ops::Mul<f32> for Vec3 { type Output=Self; fn mul(self,rhs:f32)->Self { Self { x:self.x*rhs,y:self.y*rhs,z:self.z*rhs } } }
+impl std::ops::Div<f32> for Vec3 { type Output=Self; fn div(self,rhs:f32)->Self { Self { x:self.x/rhs,y:self.y/rhs,z:self.z/rhs } } }
+impl std::ops::Mul<Vec3> for f32 { type Output=Vec3; fn mul(self,rhs:Vec3)->Vec3 { rhs*self } }
+impl std::ops::AddAssign<Self> for Vec3 { fn add_assign(&mut self,rhs:Self) { *self=*self+rhs; } }
+impl std::ops::SubAssign<Self> for Vec3 { fn sub_assign(&mut self,rhs:Self) { *self=*self-rhs; } }
+impl std::ops::MulAssign<f32> for Vec3 { fn mul_assign(&mut self,rhs:f32) { *self=*self*rhs; } }
+impl std::ops::DivAssign<f32> for Vec3 { fn div_assign(&mut self,rhs:f32) { *self=*self/rhs; } }
+impl std::ops::Mul for Quat { type Output=Self; fn mul(self,rhs:Self)->Self { Quat::mul(self,rhs) } }
+impl std::ops::Mul<Vec3> for Quat { type Output=Vec3; fn mul(self,rhs:Vec3)->Vec3 { self.rotate_vec3(rhs) } }
+impl std::ops::MulAssign for Quat { fn mul_assign(&mut self,rhs:Self) { *self=*self*rhs; } }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Vec2 {
     pub x: f32,
