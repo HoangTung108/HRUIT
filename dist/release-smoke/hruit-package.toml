@@ -1,5 +1,0 @@
-format = 1
-profile = "Release"
-executable = "hruit.exe"
-resources = none
-runtime = "self-contained"
