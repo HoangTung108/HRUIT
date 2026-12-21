@@ -205,7 +205,7 @@ impl Browser {
                 egui::ScrollArea::vertical()
                     .id_salt("project_tree_scroll")
                     .show(ui, |ui| {
-                        ui.strong("Folders");
+                        hruit::gui::panels::panel_header(ui, "Folders", Some(self.root_dirs.len()));
                         if icons::entry(ui, Icon::Folder, "Project", self.current == self.root)
                             .clicked()
                         {

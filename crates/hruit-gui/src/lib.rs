@@ -1,9 +1,27 @@
 //! Reusable GUI for Hruit editors and applications.
 pub use egui;
+pub mod actions;
+pub mod feedback;
 pub mod icons;
 pub mod inspector;
 pub mod overlay;
+pub mod panels;
+pub mod tabs;
 pub mod theme;
+
+/// Common APIs for application and editor screens.
+pub mod prelude {
+    pub use crate::{
+        actions::Action,
+        egui,
+        feedback::{NoticeKind, Notifications},
+        icons::{self, Icon},
+        inspector::{component_section, PropertyGrid},
+        panels::{empty_state, panel_header, search_field},
+        tabs::{tab_bar, Tab},
+        theme::{GuiTheme, Metrics, Motion, Palette},
+    };
+}
 #[cfg(feature = "desktop")]
 pub use eframe as desktop;
 use egui::{Color32, CornerRadius, Frame, Margin, RichText, Sense, Stroke, Ui, Vec2};
@@ -38,6 +56,7 @@ impl Theme {
         }
     }
     pub fn apply(self, ctx: &egui::Context) {
+        theme::GuiTheme::invalidate(ctx);
         let mut v = if self.surface.r() > 128 {
             egui::Visuals::light()
         } else {

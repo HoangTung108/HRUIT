@@ -105,10 +105,18 @@ impl EditorClient {
                         self.build_panel.job = None;
                         match result {
                             Ok(report) => {
+                                self.notifications
+                                    .push(NoticeKind::Success, "Application build completed");
                                 self.build_panel.report = Some(report);
                                 self.build_panel.error = None;
                             }
-                            Err(e) => self.build_panel.error = Some(e),
+                            Err(e) => {
+                                self.notifications.push(
+                                    NoticeKind::Error,
+                                    "Build failed - see Build Application for details",
+                                );
+                                self.build_panel.error = Some(e);
+                            }
                         }
                     }
                 }

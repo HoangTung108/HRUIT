@@ -26,10 +26,38 @@ pub enum Icon {
 }
 
 pub fn compact(ui: &mut egui::Ui, icon: Icon, hint: &str, selected: bool) -> egui::Response {
-    let response = ui.add_sized([24., 24.], egui::Button::new("").selected(selected));
+    let theme = crate::theme::GuiTheme::current(ui.ctx());
+    let size = theme.metrics.icon_size;
+    let response = ui.add_sized(
+        [size, size],
+        egui::Button::new("")
+            .selected(selected)
+            .fill(Color32::TRANSPARENT)
+            .stroke(Stroke::NONE),
+    );
+    let duration = if theme.motion.reduced {
+        0.
+    } else {
+        theme.motion.seconds
+    };
+    let hover =
+        ui.ctx()
+            .animate_bool_with_time(response.id.with("hover"), response.hovered(), duration);
+    let base = ui.visuals().widgets.hovered.weak_bg_fill;
+    let fill = if selected {
+        ui.visuals().selection.bg_fill
+    } else {
+        Color32::from_rgba_unmultiplied(
+            base.r(),
+            base.g(),
+            base.b(),
+            (f32::from(base.a()) * hover).round() as u8,
+        )
+    };
+    ui.painter().rect_filled(response.rect, 0., fill);
     paint(
         ui.painter(),
-        Rect::from_center_size(response.rect.center(), Vec2::splat(15.)),
+        Rect::from_center_size(response.rect.center(), Vec2::splat(size * 0.625)),
         icon,
         ui.style().interact(&response).fg_stroke.color,
     );

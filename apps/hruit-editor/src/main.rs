@@ -18,14 +18,32 @@ mod build_panel;
 use hruit::desktop as eframe;
 use hruit::gui::icons;
 use hruit::renderer::desktop as gpu;
+#[path = "editor_client/interface.rs"]
+mod interface;
 #[path = "editor_client/platform.rs"]
 mod platform;
 #[path = "editor_client/resources.rs"]
 mod resources;
-use hruit::gui::inspector::{component_section, vector_fields};
+use hruit::gui::inspector::component_section;
+use hruit::gui::{
+    actions::{self, Action},
+    feedback::{NoticeKind, Notifications},
+    inspector::PropertyGrid,
+    panels,
+    tabs::{self, Tab},
+    theme::GuiTheme,
+};
 use icons::Icon;
+use interface::{
+    draw_editor_status, draw_hierarchy, draw_inspector, draw_project, draw_scene_tools,
+    draw_toolbar,
+};
 
 struct EditorClient {
+    gui_theme: GuiTheme,
+    notifications: Notifications,
+    hierarchy_filter: String,
+    console_filter: String,
     build_panel: build_panel::BuildPanel,
     renderer: Option<Arc<gpu::EditorRenderer>>,
     sky: hruit::three::opengl::SkySettings,
@@ -108,6 +126,10 @@ impl Default for EditorClient {
             .add_component(LightComponent::default());
         editor.select(scene, camera);
         Self {
+            gui_theme: Default::default(),
+            notifications: Default::default(),
+            hierarchy_filter: String::new(),
+            console_filter: String::new(),
             build_panel: Default::default(),
             renderer: None,
             sky: Default::default(),
@@ -286,7 +308,7 @@ impl EditorClient {
 }
 impl eframe::App for EditorClient {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
-        apply_editor_theme(ctx);
+        let _ = self.gui_theme.apply(ctx);
         self.frames += 1;
         if self.last_fps.elapsed() >= Duration::from_secs(1) {
             self.fps = self.frames as f32 / self.last_fps.elapsed().as_secs_f32();
@@ -305,8 +327,34 @@ impl eframe::App for EditorClient {
             });
         }
         self.scene_hovered = false;
+        if !self.playing
+            && actions::consume_shortcut(
+                ctx,
+                egui::KeyboardShortcut::new(egui::Modifiers::CTRL, egui::Key::Z),
+            )
+        {
+            self.editor.undo();
+        }
+        if !self.playing
+            && actions::consume_shortcut(
+                ctx,
+                egui::KeyboardShortcut::new(egui::Modifiers::CTRL, egui::Key::Y),
+            )
+        {
+            self.editor.redo();
+        }
+        if actions::consume_shortcut(
+            ctx,
+            egui::KeyboardShortcut::new(
+                egui::Modifiers::CTRL | egui::Modifiers::SHIFT,
+                egui::Key::B,
+            ),
+        ) {
+            self.build_panel.open = true;
+        }
         ctx.request_repaint_after(Duration::from_millis(16));
         draw_toolbar(ctx, self);
+        draw_editor_status(ctx, self);
         self.update_physics();
         draw_hierarchy(ctx, self);
         draw_inspector(ctx, self);
@@ -315,703 +363,12 @@ impl eframe::App for EditorClient {
             draw_viewport(ui, self);
         });
         self.draw_build_panel(ctx);
+        self.notifications.show(ctx);
     }
 }
+#[cfg(test)]
 fn apply_editor_theme(ctx: &egui::Context) {
     hruit::gui::theme::apply_flat(ctx);
-}
-fn draw_toolbar(ctx: &egui::Context, client: &mut EditorClient) {
-    egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
-        egui::menu::bar(ui, |ui| {
-            let (logo, _) = ui.allocate_exact_size(egui::vec2(22., 22.), egui::Sense::hover());
-            ui.painter().text(
-                logo.center(),
-                egui::Align2::CENTER_CENTER,
-                "H",
-                egui::FontId::proportional(16.0),
-                egui::Color32::from_rgb(143, 211, 187),
-            );
-            ui.label(
-                egui::RichText::new("HRUIT")
-                    .strong()
-                    .color(egui::Color32::from_rgb(229, 233, 237)),
-            );
-            ui.label(
-                egui::RichText::new("ENGINE")
-                    .small()
-                    .color(egui::Color32::from_rgb(121, 133, 142)),
-            );
-            ui.separator();
-            ui.menu_button("File", |ui| {
-                if ui.button("Build Application...").clicked() {
-                    client.build_panel.open = true;
-                    ui.close_menu();
-                }
-                if icons::button(ui, Icon::Folder, "Open source folder", false).clicked() {
-                    client.resources.open_source();
-                    client.console_open = false;
-                    ui.close_menu();
-                }
-                if icons::button(ui, Icon::Folder, "Open assets folder", false).clicked() {
-                    client.resources.open_assets();
-                    client.console_open = false;
-                    ui.close_menu();
-                }
-            });
-            ui.menu_button("Edit", |ui| {
-                if ui
-                    .add_enabled(
-                        !client.playing && client.editor.can_undo(),
-                        egui::Button::new("Undo"),
-                    )
-                    .clicked()
-                {
-                    client.editor.undo();
-                    ui.close_menu();
-                }
-                if ui
-                    .add_enabled(
-                        !client.playing && client.editor.can_redo(),
-                        egui::Button::new("Redo"),
-                    )
-                    .clicked()
-                {
-                    client.editor.redo();
-                    ui.close_menu();
-                }
-            });
-            ui.menu_button("Assets", |ui| {
-                if ui.button("Browse project resources").clicked() {
-                    client.console_open = false;
-                    ui.close_menu();
-                }
-                if ui.button("Open assets in Explorer").clicked() {
-                    client.resources.open_assets();
-                    client.console_open = false;
-                    ui.close_menu();
-                }
-            });
-        });
-        ui.separator();
-        ui.horizontal_wrapped(|ui| {
-            ui.separator();
-            ui.checkbox(&mut client.split_views, "2 Views");
-            ui.separator();
-            if icons::button(
-                ui,
-                if client.playing {
-                    Icon::Stop
-                } else {
-                    Icon::Play
-                },
-                if client.playing { "Stop" } else { "Play" },
-                client.playing,
-            )
-            .clicked()
-            {
-                client.playing = !client.playing;
-            }
-            ui.add_enabled_ui(client.playing, |ui| {
-                if icons::button(
-                    ui,
-                    if client.paused {
-                        Icon::Play
-                    } else {
-                        Icon::Pause
-                    },
-                    if client.paused { "Resume" } else { "Pause" },
-                    client.paused,
-                )
-                .clicked()
-                {
-                    client.paused = !client.paused;
-                }
-            });
-            if let Some(error) = &client.physics_error {
-                ui.colored_label(egui::Color32::LIGHT_RED, error);
-            }
-            ui.separator();
-            ui.label(format!("FPS {:.0}", client.fps));
-            ui.label(format!(
-                "Runtime {:.1}s",
-                client.started.elapsed().as_secs_f32()
-            ));
-            if let Some(renderer) = &client.renderer {
-                ui.small(renderer.status());
-            }
-        });
-    });
-}
-fn draw_scene_tools(ui: &mut egui::Ui, client: &mut EditorClient) {
-    ui.horizontal_wrapped(|ui| {
-        if client.playing {
-            ui.label("Impulse (N s)");
-            for value in [
-                &mut client.impulse.x,
-                &mut client.impulse.y,
-                &mut client.impulse.z,
-            ] {
-                ui.add(egui::DragValue::new(value).speed(0.1));
-            }
-            if ui
-                .add_enabled_ui(client.simulation.is_some(), |ui| {
-                    icons::compact(ui, Icon::Impulse, "Apply impulse (N s)", false)
-                })
-                .inner
-                .clicked()
-            {
-                if let Some(id) = client.editor.selection.selected {
-                    if let Some(sim) = &mut client.simulation {
-                        client.physics_error = sim.apply_impulse(id, client.impulse).err();
-                    }
-                }
-            }
-        }
-    });
-    ui.scope(|ui| {
-        ui.horizontal_wrapped(|ui| {
-            for (mode, icon, _label, hint) in [
-                (
-                    GizmoMode::Translate,
-                    Icon::Move,
-                    "Move",
-                    "W - Move; Ctrl snaps to 0.5 m",
-                ),
-                (
-                    GizmoMode::Rotate,
-                    Icon::Rotate,
-                    "Rotate",
-                    "E - Rotate selected object",
-                ),
-                (
-                    GizmoMode::Scale,
-                    Icon::Scale,
-                    "Scale",
-                    "R - Scale selected object",
-                ),
-            ] {
-                ui.add_enabled_ui(!client.playing, |ui| {
-                    if icons::compact(ui, icon, hint, client.gizmo == mode)
-                        .on_hover_text(hint)
-                        .clicked()
-                    {
-                        client.gizmo = mode;
-                    }
-                });
-            }
-            ui.separator();
-            if client.playing {
-                ui.disable();
-            }
-            if icons::compact(ui, Icon::Object, "Create empty object", false).clicked() {
-                let id = client
-                    .editor
-                    .scenes
-                    .get_mut(client.scene)
-                    .unwrap()
-                    .spawn("GameObject");
-                client.objects.push(("GameObject", id));
-                client.editor.select(client.scene, id);
-            }
-
-            if icons::compact(ui, Icon::Cube, "Create cube", false).clicked() {
-                client.create_cube();
-            }
-            if icons::compact(ui, Icon::Camera, "Create camera", false).clicked() {
-                let id = client
-                    .editor
-                    .scenes
-                    .get_mut(client.scene)
-                    .unwrap()
-                    .spawn("Camera");
-                let object = client
-                    .editor
-                    .scenes
-                    .get_mut(client.scene)
-                    .unwrap()
-                    .get_mut(id)
-                    .unwrap();
-                object.add_component(CameraComponent::default());
-                object.set_position(Vec3::new(0., 3., 7.));
-                object.set_rotation(Quat::from_axis_angle(Vec3::new(1., 0., 0.), -0.34));
-                client.camera_object = id;
-                client.objects.push(("Camera", id));
-                client.editor.select(client.scene, id);
-            }
-            if icons::compact(ui, Icon::Light, "Create light", false).clicked() {
-                let id = client
-                    .editor
-                    .scenes
-                    .get_mut(client.scene)
-                    .unwrap()
-                    .spawn("Light");
-                client
-                    .editor
-                    .scenes
-                    .get_mut(client.scene)
-                    .unwrap()
-                    .get_mut(id)
-                    .unwrap()
-                    .add_component(LightComponent::default());
-                client.light_object = id;
-                client.objects.push(("Light", id));
-                client.editor.select(client.scene, id);
-            }
-            ui.add_enabled_ui(client.editor.selection.selected.is_some(), |ui| {
-                if icons::compact(ui, Icon::Delete, "Delete selected object", false).clicked() {
-                    if let Some(id) = client.editor.selection.selected.take() {
-                        client
-                            .editor
-                            .scenes
-                            .get_mut(client.scene)
-                            .unwrap()
-                            .destroy(id);
-                        client.objects.retain(|(_, object)| *object != id);
-                    }
-                }
-            });
-        });
-    });
-}
-fn draw_hierarchy(ctx: &egui::Context, client: &mut EditorClient) {
-    egui::SidePanel::left("hierarchy")
-        .default_width(230.0)
-        .resizable(true)
-        .show(ctx, |ui| {
-            ui.heading("Hierarchy");
-            ui.label("SampleScene");
-            ui.separator();
-            for &(name, id) in &client.objects {
-                let selected = client.editor.selection.selected == Some(id);
-                let object = client
-                    .editor
-                    .scenes
-                    .get(client.scene)
-                    .and_then(|scene| scene.get(id));
-                let icon = if object.is_some_and(|o| o.has_component::<CameraComponent>()) {
-                    Icon::Camera
-                } else if object.is_some_and(|o| o.has_component::<LightComponent>()) {
-                    Icon::Light
-                } else if object.is_some_and(|o| o.has_component::<MeshRendererComponent>()) {
-                    Icon::Cube
-                } else {
-                    Icon::Object
-                };
-                if icons::button(ui, icon, name, selected).clicked() {
-                    client.editor.select(client.scene, id);
-                }
-            }
-        });
-}
-fn draw_inspector(ctx: &egui::Context, client: &mut EditorClient) {
-    egui::SidePanel::right("inspector")
-        .default_width(300.0)
-        .resizable(true)
-        .show(ctx, |ui| {
-            ui.heading("Inspector");
-            egui::ScrollArea::vertical()
-                .id_salt("inspector_scroll")
-                .show(ui, |ui| {
-                    if client.playing {
-                        ui.label("Play Mode - read only");
-                        ui.disable();
-                    }
-                    let Some(id) = client.editor.selection.selected else {
-                        ui.label("No selection");
-                        return;
-                    };
-                    let Some((name, active, position, component_count)) = client
-                        .editor
-                        .scenes
-                        .get(client.scene)
-                        .and_then(|scene| scene.get(id))
-                        .map(|object| {
-                            (
-                                object.name().to_owned(),
-                                object.active(),
-                                object.transform().translation,
-                                object.component_count(),
-                            )
-                        })
-                    else {
-                        ui.label("Object was removed");
-                        return;
-                    };
-                    ui.horizontal(|ui| {
-                        ui.label(format!("GameObject: {name}"));
-                        let mut enabled = active;
-                        if ui.checkbox(&mut enabled, "Active").changed() {
-                            if let Some(object) = client
-                                .editor
-                                .scenes
-                                .get_mut(client.scene)
-                                .and_then(|scene| scene.get_mut(id))
-                            {
-                                object.set_active(enabled);
-                            }
-                        }
-                    });
-                    ui.small(format!("{component_count} components"));
-                    ui.separator();
-                    component_section(ui, "Transform", |ui| {
-                        if let Some(pose) = client
-                            .editor
-                            .scenes
-                            .get(client.scene)
-                            .and_then(|s| s.get(id))
-                            .map(|o| o.transform())
-                        {
-                            let mut p = [position.x, position.y, position.z];
-                            let q = hruit::three::Quat::from_xyzw(
-                                pose.rotation.x,
-                                pose.rotation.y,
-                                pose.rotation.z,
-                                pose.rotation.w,
-                            );
-                            let (x, y, z) = q.to_euler(hruit::three::EulerRot::XYZ);
-                            let mut r = [x.to_degrees(), y.to_degrees(), z.to_degrees()];
-                            let mut scale = [pose.scale.x, pose.scale.y, pose.scale.z];
-                            egui::Grid::new("transform_fields")
-                                .num_columns(2)
-                                .spacing([8., 6.])
-                                .show(ui, |ui| {
-                                    ui.label("Position");
-                                    let moved = vector_fields(ui, &mut p, false);
-                                    ui.end_row();
-                                    ui.label("Rotation");
-                                    let rotated = vector_fields(ui, &mut r, false);
-                                    ui.end_row();
-                                    ui.label("Scale");
-                                    let scaled = vector_fields(ui, &mut scale, true);
-                                    ui.end_row();
-                                    if moved {
-                                        client.editor.move_selected(Vec3::new(p[0], p[1], p[2]));
-                                    }
-                                    if rotated {
-                                        let q = hruit::three::Quat::from_euler(
-                                            hruit::three::EulerRot::XYZ,
-                                            r[0].to_radians(),
-                                            r[1].to_radians(),
-                                            r[2].to_radians(),
-                                        );
-                                        client.editor.rotate_selected(Quat {
-                                            x: q.x,
-                                            y: q.y,
-                                            z: q.z,
-                                            w: q.w,
-                                        });
-                                    }
-                                    if scaled {
-                                        client.editor.scale_selected(Vec3::new(
-                                            scale[0], scale[1], scale[2],
-                                        ));
-                                    }
-                                });
-                        }
-                    });
-                    if let Some(object) = client
-                        .editor
-                        .scenes
-                        .get_mut(client.scene)
-                        .and_then(|scene| scene.get_mut(id))
-                    {
-                        if let Some(renderer) = object.get_component_mut::<MeshRendererComponent>()
-                        {
-                            component_section(ui, "Mesh Renderer", |ui| {
-                                egui::Grid::new("mesh_renderer_fields").num_columns(2).show(
-                                    ui,
-                                    |ui| {
-                                        ui.label("Enabled");
-                                        ui.checkbox(&mut renderer.enabled, "");
-                                        ui.end_row();
-                                        ui.label("Material");
-                                        ui.label(format!("{}", renderer.material.0));
-                                        ui.end_row();
-                                        ui.label("Texture");
-                                        ui.label(format!("{:?}", renderer.texture));
-                                        ui.end_row();
-                                    },
-                                );
-                            });
-                        }
-                        if let Some(camera) = object.get_component_mut::<CameraComponent>() {
-                            component_section(ui, "Camera", |ui| {
-                                ui.checkbox(&mut camera.enabled, "Enabled");
-                                ui.checkbox(&mut camera.show_frustum, "Show frustum");
-                                ui.add(
-                                    egui::Slider::new(&mut camera.field_of_view, 1.0..=170.0)
-                                        .text("FOV"),
-                                );
-                                ui.add(
-                                    egui::DragValue::new(&mut camera.near_clip)
-                                        .range(0.001..=100.0)
-                                        .prefix("Near "),
-                                );
-                                ui.add(
-                                    egui::DragValue::new(&mut camera.far_clip)
-                                        .range(camera.near_clip + 0.001..=100000.)
-                                        .prefix("Far "),
-                                );
-                            });
-                        }
-                        if let Some(body) =
-                            object.get_component_mut::<hruit::engine::RigidbodyComponent>()
-                        {
-                            component_section(ui, "Rigidbody", |ui| {
-                                ui.add(
-                                    egui::DragValue::new(&mut body.mass)
-                                        .range(0.001..=100000.)
-                                        .prefix("Mass (kg) "),
-                                );
-                                ui.checkbox(&mut body.use_gravity, "Use gravity");
-                                ui.add(
-                                    egui::Slider::new(&mut body.friction, 0.0..=2.0)
-                                        .text("Friction"),
-                                );
-                                ui.add(
-                                    egui::Slider::new(&mut body.restitution, 0.0..=1.0)
-                                        .text("Restitution"),
-                                );
-                                ui.add(
-                                    egui::Slider::new(&mut body.linear_damping, 0.0..=2.0)
-                                        .text("Linear damping"),
-                                );
-                                ui.checkbox(&mut body.ccd, "Continuous collision detection");
-                                ui.add(
-                                    egui::Slider::new(&mut body.angular_damping, 0.0..=2.0)
-                                        .text("Angular damping"),
-                                );
-                                ui.horizontal(|ui| {
-                                    for (kind, label) in [
-                                        (hruit::physics::BodyType::Dynamic, "Dynamic"),
-                                        (hruit::physics::BodyType::Static, "Static"),
-                                        (hruit::physics::BodyType::Kinematic, "Kinematic"),
-                                    ] {
-                                        ui.selectable_value(&mut body.body_type, kind, label);
-                                    }
-                                });
-                            });
-                        }
-                        if let Some(collider) =
-                            object.get_component_mut::<hruit::engine::BoxColliderComponent>()
-                        {
-                            component_section(ui, "Box Collider", |ui| {
-                                ui.checkbox(&mut collider.enabled, "Enabled");
-                                ui.checkbox(&mut collider.is_trigger, "Trigger");
-                                ui.horizontal(|ui| {
-                                    ui.label("Layer bits");
-                                    ui.add(egui::DragValue::new(&mut collider.collision_layer));
-                                    ui.label("Mask bits");
-                                    ui.add(egui::DragValue::new(&mut collider.collision_mask));
-                                });
-                                ui.horizontal(|ui| {
-                                    for axis in 0..3 {
-                                        ui.add(
-                                            egui::DragValue::new(&mut collider.size[axis])
-                                                .range(0.001..=100000.)
-                                                .speed(0.01),
-                                        );
-                                    }
-                                });
-                            });
-                        }
-                        if let Some(collider) =
-                            object.get_component_mut::<hruit::engine::ObjectColliderComponent>()
-                        {
-                            component_section(ui, "Object Collider", |ui| {
-                                ui.checkbox(&mut collider.bounds.enabled, "Enabled");
-                                ui.checkbox(&mut collider.bounds.is_trigger, "Trigger");
-                                ui.horizontal(|ui| {
-                                    ui.label("Layer bits");
-                                    ui.add(egui::DragValue::new(
-                                        &mut collider.bounds.collision_layer,
-                                    ));
-                                    ui.label("Mask bits");
-                                    ui.add(egui::DragValue::new(
-                                        &mut collider.bounds.collision_mask,
-                                    ));
-                                });
-                                ui.checkbox(
-                                    &mut collider.convex,
-                                    "Convex (required for moving bodies)",
-                                );
-                                ui.label(format!("Mesh resource {}", collider.mesh));
-                            });
-                        }
-                    }
-                    if let Some(mut light) = client
-                        .editor
-                        .scenes
-                        .get(client.scene)
-                        .and_then(|scene| scene.get(id))
-                        .and_then(|object| object.get_component::<LightComponent>())
-                        .copied()
-                    {
-                        component_section(ui, "Light / Directional", |ui| {
-                            ui.checkbox(&mut light.enabled, "Enabled");
-                            let mut color = [light.color.r, light.color.g, light.color.b];
-                            ui.horizontal(|ui| {
-                                ui.label("Color");
-                                ui.color_edit_button_rgb(&mut color);
-                            });
-                            light.color = hruit::graphics::Color::rgb(color[0], color[1], color[2]);
-                            ui.add(
-                                egui::Slider::new(&mut light.intensity, 0.0..=8.0)
-                                    .text("Intensity"),
-                            );
-                            ui.label("Local direction toward sun");
-                            ui.horizontal(|ui| {
-                                for (label, value) in [
-                                    ("X", &mut light.direction.x),
-                                    ("Y", &mut light.direction.y),
-                                    ("Z", &mut light.direction.z),
-                                ] {
-                                    ui.add(
-                                        egui::DragValue::new(value)
-                                            .prefix(label)
-                                            .speed(0.02)
-                                            .range(-1.0..=1.0),
-                                    );
-                                }
-                            });
-                            ui.checkbox(&mut light.shadows, "Soft shadows (2048)");
-                            ui.add(
-                                egui::Slider::new(&mut light.shadow_bias, 0.0..=0.003)
-                                    .text("Depth bias"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut light.shadow_slope_bias, 0.0..=0.005)
-                                    .text("Slope bias"),
-                            );
-                            if client.light_object == id {
-                                ui.colored_label(
-                                    egui::Color32::from_rgb(143, 211, 187),
-                                    "Primary sun",
-                                );
-                            } else if ui.button("Use as primary sun").clicked() {
-                                client.light_object = id;
-                            }
-                        });
-                        if let Some(component) = client
-                            .editor
-                            .scenes
-                            .get_mut(client.scene)
-                            .and_then(|scene| scene.get_mut(id))
-                            .and_then(|object| object.get_component_mut::<LightComponent>())
-                        {
-                            *component = light;
-                        }
-                    }
-                    ui.vertical(|ui| {
-                        ui.menu_button("+ Add Component", |ui| {
-                    if ui.button("Box Collider").clicked() {
-                        let object = client
-                            .editor
-                            .scenes
-                            .get_mut(client.scene)
-                            .unwrap()
-                            .get_mut(id)
-                            .unwrap();
-                        if !object.has_component::<hruit::engine::BoxColliderComponent>() {
-                            object.add_component(hruit::engine::BoxColliderComponent::default());
-                        }
-                        ui.close_menu();
-                    }
-                    if ui.button("Object Collider").clicked() {
-                        let object = client
-                            .editor
-                            .scenes
-                            .get_mut(client.scene)
-                            .unwrap()
-                            .get_mut(id)
-                            .unwrap();
-                        if !object.has_component::<hruit::engine::ObjectColliderComponent>() {
-                            object.add_component(hruit::engine::ObjectColliderComponent {
-                                mesh: 0,
-                                bounds: Default::default(),
-                                convex: false,
-                            });
-                        }
-                        ui.close_menu();
-                    }
-                    if ui.button("Rigidbody").clicked() {
-                        let object = client
-                            .editor
-                            .scenes
-                            .get_mut(client.scene)
-                            .unwrap()
-                            .get_mut(id)
-                            .unwrap();
-                        if !object.has_component::<hruit::engine::RigidbodyComponent>() {
-                            object.add_component(hruit::engine::RigidbodyComponent::default());
-                        }
-                        ui.close_menu();
-                    }
-                    if ui.button("Camera").clicked() {
-                        let object = client
-                            .editor
-                            .scenes
-                            .get_mut(client.scene)
-                            .unwrap()
-                            .get_mut(id)
-                            .unwrap();
-                        if !object.has_component::<CameraComponent>() {
-                            object.add_component(CameraComponent::default());
-                        }
-                        ui.close_menu();
-                    }
-                    let has_light = client
-                        .editor
-                        .scenes
-                        .get(client.scene)
-                        .and_then(|scene| scene.get(id))
-                        .is_some_and(|object| object.has_component::<LightComponent>());
-                    if ui
-                        .add_enabled(!has_light, egui::Button::new("Directional Light"))
-                        .clicked()
-                    {
-                        client
-                            .editor
-                            .scenes
-                            .get_mut(client.scene)
-                            .unwrap()
-                            .get_mut(id)
-                            .unwrap()
-                            .add_component(LightComponent::default());
-                        client.light_object = id;
-                        ui.close_menu();
-                    }
-                });
-                    });
-                });
-        });
-}
-fn draw_project(ctx: &egui::Context, client: &mut EditorClient) {
-    egui::TopBottomPanel::bottom("project")
-        .resizable(true)
-        .default_height(230.)
-        .height_range(160.0..=500.0)
-        .show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.selectable_value(&mut client.console_open, false, "Project");
-                ui.selectable_value(&mut client.console_open, true, "Console");
-                if client.console_open && ui.button("Clear").clicked() {
-                    client.console.clear();
-                }
-            });
-            ui.separator();
-            if client.console_open {
-                egui::ScrollArea::vertical()
-                    .stick_to_bottom(true)
-                    .show(ui, |ui| {
-                        for message in &client.console {
-                            ui.monospace(message);
-                        }
-                    });
-            } else {
-                client.resources.ui(ui);
-            }
-        });
 }
 fn draw_viewport(ui: &mut egui::Ui, client: &mut EditorClient) {
     if client.split_views {
@@ -1026,10 +383,15 @@ fn draw_viewport(ui: &mut egui::Ui, client: &mut EditorClient) {
             draw_viewport_panel(ui, client, ViewTab::Game);
         });
     } else {
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut client.tab, ViewTab::Scene, "Scene");
-            ui.selectable_value(&mut client.tab, ViewTab::Game, "Game");
-        });
+        tabs::tab_bar(
+            ui,
+            "viewport_tabs",
+            &mut client.tab,
+            &[
+                Tab::new(ViewTab::Scene, "Scene"),
+                Tab::new(ViewTab::Game, "Game"),
+            ],
+        );
         draw_viewport_panel(ui, client, client.tab);
     }
 }
@@ -1632,6 +994,35 @@ fn main() -> eframe::Result<()> {
 mod lighting_tests {
     use super::*;
     #[test]
+    fn hierarchy_search_filters_rows_without_changing_scene_or_selection() {
+        let ctx = egui::Context::default();
+        let mut client = EditorClient::default();
+        let selected = client.editor.selection.selected;
+        client.hierarchy_filter = "main camera".into();
+        let output = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO,
+                    egui::vec2(1100., 650.),
+                )),
+                ..Default::default()
+            },
+            |ctx| draw_hierarchy(ctx, &mut client),
+        );
+        let labels: Vec<_> = output
+            .shapes
+            .iter()
+            .filter_map(|shape| match &shape.shape {
+                egui::Shape::Text(text) => Some(text.galley.text()),
+                _ => None,
+            })
+            .collect();
+        assert!(labels.contains(&"Main Camera"));
+        assert!(!labels.contains(&"Directional Light"));
+        assert_eq!(client.editor.selection.selected, selected);
+        assert_eq!(client.objects.len(), 2);
+    }
+    #[test]
     fn floating_tools_drag_without_changing_scene_selection_or_camera() {
         let ctx = egui::Context::default();
         let mut client = EditorClient::default();
@@ -1695,6 +1086,7 @@ mod lighting_tests {
                 |ctx| {
                     apply_editor_theme(ctx);
                     draw_toolbar(ctx, &mut client);
+                    draw_editor_status(ctx, &client);
                     draw_hierarchy(ctx, &mut client);
                     draw_inspector(ctx, &mut client);
                     draw_project(ctx, &mut client);
