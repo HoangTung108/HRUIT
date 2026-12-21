@@ -32,4 +32,6 @@ impl InputState {
     pub fn end_frame(&mut self) {
         self.just_pressed.clear();
     }
+    pub fn clear(&mut self) { self.pressed.clear(); self.just_pressed.clear(); }
+    pub fn pressed_count(&self) -> usize { self.pressed.len() }
 }

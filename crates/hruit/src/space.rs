@@ -110,6 +110,18 @@ pub struct Ray {
     pub direction: Vec3,
 }
 impl Ray {
+    pub fn normalized(self) -> Self { Self { origin: self.origin, direction: self.direction.normalized() } }
+    pub fn closest_point(self, point: Vec3) -> Vec3 { self.at(self.direction.dot(point.sub(self.origin)).max(0.0)) }
+    pub fn distance_to_point(self, point: Vec3) -> f32 { self.closest_point(point).distance(point) }
+    pub fn intersect_sphere(self, center: Vec3, radius: f32) -> Option<f32> {
+        if radius < 0.0 || !radius.is_finite() { return None; }
+        let offset = self.origin.sub(center); let a = self.direction.dot(self.direction);
+        if a <= f32::EPSILON { return None; }
+        let b = 2.0 * offset.dot(self.direction); let c = offset.dot(offset) - radius * radius;
+        let discriminant = b*b - 4.0*a*c; if discriminant < 0.0 { return None; }
+        let root = discriminant.sqrt(); let near = (-b-root)/(2.0*a); let far = (-b+root)/(2.0*a);
+        if near >= 0.0 { Some(near) } else if far >= 0.0 { Some(far) } else { None }
+    }
     pub fn at(self, distance: f32) -> Vec3 {
         Vec3::new(
             self.origin.x + self.direction.x * distance,
@@ -194,4 +206,8 @@ impl Bounds {
             && point.z >= min.z
             && point.z <= max.z
     }
+    pub fn size(self) -> Vec3 { self.extents.scaled(2.0) }
+    pub fn encapsulate(&mut self, point: Vec3) { let min=self.min(); let max=self.max(); let next_min=Vec3::new(min.x.min(point.x),min.y.min(point.y),min.z.min(point.z)); let next_max=Vec3::new(max.x.max(point.x),max.y.max(point.y),max.z.max(point.z)); self.center=(next_min.add(next_max)).scaled(0.5); self.extents=(next_max.sub(next_min)).scaled(0.5); }
+    pub fn intersects(self, other: Self) -> bool { let a_min=self.min(); let a_max=self.max(); let b_min=other.min(); let b_max=other.max(); a_min.x<=b_max.x && a_max.x>=b_min.x && a_min.y<=b_max.y && a_max.y>=b_min.y && a_min.z<=b_max.z && a_max.z>=b_min.z }
+    pub fn closest_point(self, point: Vec3) -> Vec3 { let min=self.min(); let max=self.max(); Vec3::new(point.x.clamp(min.x,max.x), point.y.clamp(min.y,max.y), point.z.clamp(min.z,max.z)) }
 }

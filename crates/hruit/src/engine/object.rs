@@ -11,9 +11,11 @@ pub struct GameObject {
     name: String,
     active: bool,
     tag: String,
+    layer: u8,
     parent: Option<ObjectId>,
     transform: Transform,
     components: Vec<Box<dyn Component>>,
+    started: bool,
 }
 impl GameObject {
     pub(crate) fn new(id: ObjectId, name: impl Into<String>) -> Self {
@@ -22,9 +24,11 @@ impl GameObject {
             name: name.into(),
             active: true,
             tag: "Untagged".into(),
+            layer: 0,
             parent: None,
             transform: Transform::default(),
             components: Vec::new(),
+            started: false,
         }
     }
     pub fn id(&self) -> ObjectId {
@@ -39,6 +43,10 @@ impl GameObject {
     pub fn active(&self) -> bool {
         self.active
     }
+    pub fn is_active(&self) -> bool { self.active }
+    pub fn layer(&self) -> u8 { self.layer }
+    pub fn set_layer(&mut self, layer: u8) { self.layer = layer.min(31); }
+    pub fn is_layer(&self, layer: u8) -> bool { self.layer == layer }
     pub fn set_active(&mut self, active: bool) {
         self.active = active;
     }
@@ -48,9 +56,13 @@ impl GameObject {
     pub fn parent(&self) -> Option<ObjectId> {
         self.parent
     }
+    pub fn has_parent(&self) -> bool { self.parent.is_some() }
     pub fn transform(&self) -> Transform {
         self.transform
     }
+    pub fn position(&self) -> Vec3 { self.transform.translation }
+    pub fn rotation(&self) -> Quat { self.transform.rotation }
+    pub fn scale(&self) -> Vec3 { self.transform.scale }
     pub fn set_position(&mut self, position: Vec3) {
         self.transform.translation = position;
     }
@@ -110,6 +122,10 @@ impl GameObject {
     pub(crate) fn update_components(&mut self, context: &mut ComponentContext) {
         if !self.active {
             return;
+        }
+        if !self.started {
+            for component in &mut self.components { component.on_start(context); }
+            self.started = true;
         }
         for component in &mut self.components {
             component.on_update(context);

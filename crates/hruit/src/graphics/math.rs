@@ -22,6 +22,9 @@ impl Vec3 {
         y: 0.0,
         z: 0.0,
     };
+    pub const X: Self = Self { x: 1.0, y: 0.0, z: 0.0 };
+    pub const Y: Self = Self { x: 0.0, y: 1.0, z: 0.0 };
+    pub const Z: Self = Self { x: 0.0, y: 0.0, z: 1.0 };
     pub const fn new(x: f32, y: f32, z: f32) -> Self {
         Self { x, y, z }
     }
@@ -47,6 +50,18 @@ impl Vec3 {
     pub fn length(self) -> f32 {
         self.dot(self).sqrt()
     }
+    pub fn distance(self, other: Self) -> f32 { self.sub(other).length() }
+    pub fn angle(self, other: Self) -> f32 {
+        let denominator = self.length() * other.length();
+        if denominator <= f32::EPSILON { 0.0 } else { (self.dot(other) / denominator).clamp(-1.0, 1.0).acos() }
+    }
+    pub fn project(self, onto: Self) -> Self {
+        let length_sq = onto.dot(onto);
+        if length_sq <= f32::EPSILON { Self::ZERO } else { onto.scaled(self.dot(onto) / length_sq) }
+    }
+    pub fn reflect(self, normal: Self) -> Self { self.sub(normal.scaled(2.0 * self.dot(normal))) }
+    pub fn lerp(self, other: Self, t: f32) -> Self { let t=t.clamp(0.0,1.0); Self::new(self.x+(other.x-self.x)*t,self.y+(other.y-self.y)*t,self.z+(other.z-self.z)*t) }
+    pub fn move_towards(self, target: Self, max_distance: f32) -> Self { let delta=target.sub(self); let distance=delta.length(); if distance<=max_distance.abs() || distance<=f32::EPSILON { target } else { self.add(delta.scaled(max_distance.abs()/distance)) } }
     pub fn normalized(self) -> Self {
         let length = self.length();
         if length <= f32::EPSILON {
@@ -75,6 +90,7 @@ impl Default for Quat {
     }
 }
 impl Quat {
+    pub fn from_euler(pitch: f32, yaw: f32, roll: f32) -> Self { Self::from_axis_angle(Vec3::Y, yaw).mul(Self::from_axis_angle(Vec3::X, pitch)).mul(Self::from_axis_angle(Vec3::Z, roll)) }
     pub fn from_axis_angle(axis: Vec3, angle: f32) -> Self {
         let axis = axis.normalized();
         let half = angle * 0.5;
@@ -117,6 +133,17 @@ impl Quat {
             z: -self.z,
             w: self.w,
         }
+    }
+    pub fn inverse(self) -> Self { self.conjugate().normalized() }
+    pub fn dot(self, other: Self) -> f32 { self.x*other.x + self.y*other.y + self.z*other.z + self.w*other.w }
+    pub fn angle(self, other: Self) -> f32 { 2.0 * self.dot(other).abs().clamp(-1.0, 1.0).acos() }
+    pub fn slerp(self, other: Self, t: f32) -> Self {
+        let a = self.normalized(); let mut b = other.normalized(); let mut cosine = a.dot(b);
+        if cosine < 0.0 { b = Self { x:-b.x, y:-b.y, z:-b.z, w:-b.w }; cosine = -cosine; }
+        let t = t.clamp(0.0, 1.0);
+        if cosine > 0.9995 { return Self { x:a.x+(b.x-a.x)*t, y:a.y+(b.y-a.y)*t, z:a.z+(b.z-a.z)*t, w:a.w+(b.w-a.w)*t }.normalized(); }
+        let theta = cosine.acos(); let sine = theta.sin(); let x = ((1.0-t)*theta).sin()/sine; let y = (t*theta).sin()/sine;
+        Self { x:a.x*x+b.x*y, y:a.y*x+b.y*y, z:a.z*x+b.z*y, w:a.w*x+b.w*y }.normalized()
     }
 
     pub fn rotate_vec3(self, value: Vec3) -> Vec3 {

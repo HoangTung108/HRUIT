@@ -40,6 +40,7 @@
 `SceneManager::create(name) -> SceneId` — tạo scene và đặt active nếu chưa có scene.
 `SceneManager::set_active(id) -> bool` — đổi scene active.
 `SceneManager::active() -> Option<&Scene>` — lấy scene active bất biến.
+`SceneManager::active_id() -> Option<SceneId>` — lấy ID scene active.
 `SceneManager::active_mut() -> Option<&mut Scene>` — lấy scene active có thể sửa.
 `SceneManager::get(id) -> Option<&Scene>` — truy vấn scene theo ID.
 `SceneManager::get_mut(id) -> Option<&mut Scene>` — truy vấn scene có thể sửa.
@@ -49,13 +50,19 @@
 
 `Scene::spawn(name) -> ObjectId` — tạo GameObject.
 `Scene::get(id) -> Option<&GameObject>` — lấy object bất biến.
+`Scene::contains(id) -> bool` — kiểm tra object còn tồn tại.
+`Scene::set_active(id, active) -> bool` — bật/tắt object theo scene.
+`Scene::is_active_in_hierarchy(id) -> bool` — kiểm tra object và toàn bộ parent đều active.
 `Scene::get_mut(id) -> Option<&mut GameObject>` — lấy object có thể sửa.
 `Scene::destroy(id) -> bool` — xóa object.
 `Scene::set_parent(child, parent) -> bool` — đặt parent và chống vòng lặp hierarchy.
 `Scene::children(parent) -> Iterator` — duyệt object con.
 `Scene::objects() -> Iterator` — duyệt toàn bộ object.
 `Scene::find_by_name(name)` — tìm object đầu tiên theo tên.
+`Scene::find_by_name_mut(name)` — tìm object mutable theo tên.
 `Scene::find_by_tag(tag)` — duyệt object theo tag.
+`Scene::find_by_tag_mut(tag)` — duyệt object mutable theo tag.
+`Scene::find_by_layer(layer)` — duyệt object theo layer.
 `Scene::roots()` — duyệt object gốc không có parent.
 `Scene::world_matrix(id)` — lấy ma trận world đầy đủ.
 `Scene::world_transform(id)` — lấy transform world.
@@ -67,12 +74,20 @@
 `GameObject::name() -> &str` — lấy tên.
 `GameObject::set_name(name)` — đổi tên.
 `GameObject::active() -> bool` — kiểm tra active.
+`GameObject::is_active() -> bool` — kiểm tra active với tên rõ nghĩa.
 `GameObject::set_active(value)` — bật/tắt object.
 `GameObject::tag() -> &str` — lấy tag object.
 `GameObject::set_tag(tag)` — gán tag object.
 `GameObject::compare_tag(tag) -> bool` — so sánh tag.
+`GameObject::layer() -> u8` — lấy layer render/physics.
+`GameObject::set_layer(layer)` — đặt layer, tự giới hạn 0..31.
+`GameObject::is_layer(layer) -> bool` — kiểm tra layer.
 `GameObject::parent() -> Option<ObjectId>` — lấy parent.
+`GameObject::has_parent() -> bool` — kiểm tra có parent.
 `GameObject::transform() -> Transform` — lấy local transform.
+`GameObject::position() -> Vec3` — lấy vị trí.
+`GameObject::rotation() -> Quat` — lấy rotation.
+`GameObject::scale() -> Vec3` — lấy scale.
 `GameObject::set_position(position)` — đặt vị trí.
 `GameObject::translate(delta)` — dịch chuyển tương đối.
 `GameObject::set_rotation(rotation)` — đặt quaternion rotation.
@@ -159,14 +174,27 @@ create_script("scripts/PlayerController.rs", "PlayerController")?;
 `InputState::is_pressed(key) -> bool` — đang giữ phím.
 `InputState::was_pressed(key) -> bool` — vừa nhấn trong frame.
 `InputState::end_frame()` — xóa trạng thái just-pressed.
+`InputState::clear()` — xóa toàn bộ trạng thái input.
+`InputState::pressed_count()` — số phím đang giữ.
 `Key::Escape/Enter/Space/Left/Right/Up/Down` — phím chuẩn.
 `Key::Character(char)` — phím ký tự.
 
 ## Hruit standard APIs
 
 `Mathf::clamp(value, min, max)` — giới hạn số thực.
+`Mathf::abs(value)` — trị tuyệt đối.
+`Mathf::min(a, b)` — giá trị nhỏ hơn.
+`Mathf::max(a, b)` — giá trị lớn hơn.
+`Mathf::sign(value)` — dấu của số thực.
+`Mathf::sqrt(value)` — căn bậc hai an toàn.
+`Mathf::sin(value)` — sin theo radian.
+`Mathf::cos(value)` — cos theo radian.
+`Mathf::radians(degrees)` — đổi độ sang radian.
+`Mathf::degrees(radians)` — đổi radian sang độ.
 `Mathf::clamp01(value)` — giới hạn trong 0..1.
 `Mathf::lerp(a, b, t)` — nội suy tuyến tính giới hạn t.
+`Mathf::smooth_step(a, b, t)` — nội suy mượt cubic.
+`Mathf::ping_pong(value, length)` — giá trị chạy qua lại trong khoảng.
 `Mathf::inverse_lerp(a, b, value)` — chuyển value về tỷ lệ 0..1.
 `Mathf::repeat(value, length)` — lặp giá trị trong khoảng length.
 `Mathf::move_towards(current, target, max_delta)` — tiến về target không vượt delta.
@@ -207,12 +235,48 @@ create_script("scripts/PlayerController.rs", "PlayerController")?;
 
 `graphics::Transform` — translation/rotation/scale.
 `graphics::Vec3` — vector 3D.
+`Vec3::dot(other)` — tích vô hướng.
+`Vec3::cross(other)` — tích có hướng.
+`Vec3::length()` — độ dài vector.
+`Vec3::normalized()` — vector đơn vị.
+`Vec3::distance(other)` — khoảng cách giữa hai điểm.
+`Vec3::angle(other)` — góc radian giữa hai vector.
+`Vec3::project(onto)` — chiếu vector lên vector khác.
+`Vec3::X/Y/Z` — vector trục chuẩn.
+`Vec3::reflect(normal)` — phản xạ vector theo pháp tuyến.
+`Vec3::lerp(other, t)` — nội suy tuyến tính vector.
+`Vec3::move_towards(target, max_distance)` — di chuyển đến target theo khoảng giới hạn.
+`Quat::inverse()` — quaternion nghịch đảo.
+`Quat::from_euler(pitch, yaw, roll)` — tạo rotation từ Euler radians.
+`Quat::dot(other)` — tích vô hướng quaternion.
+`Quat::angle(other)` — góc giữa hai rotation.
+`Quat::slerp(other, t)` — nội suy rotation hình cầu.
 `graphics::Quat` — quaternion rotation.
 `graphics::Color` — màu RGBA.
+`Color::with_alpha(alpha)` — tạo màu với alpha mới.
+`Color::RED/GREEN/BLUE/WHITE/BLACK/CLEAR` — màu chuẩn.
+`Color::lerp(other, t)` — nội suy màu.
+`Color::grayscale()` — độ sáng xám.
+`Color::from_rgba8(bytes)` — tạo màu từ 4 byte.
+`Color::to_rgba8()` — chuyển màu sang 4 byte.
 `graphics::MaterialId` — ID material.
 `graphics::TextureId` — ID texture.
 `space::Bounds` — bounds local/world.
+`Bounds::min()` — góc nhỏ nhất.
+`Bounds::max()` — góc lớn nhất.
+`Bounds::size()` — kích thước bounds.
+`Bounds::contains(point)` — kiểm tra điểm nằm trong bounds.
+`Bounds::encapsulate(point)` — mở rộng bounds chứa điểm.
+`Bounds::intersects(other)` — kiểm tra hai bounds giao nhau.
+`Bounds::closest_point(point)` — điểm gần nhất trong bounds.
 `space::Ray` — tia truy vấn không gian.
+`Ray::at(distance)` — lấy điểm trên tia.
+`Ray::normalized()` — chuẩn hóa hướng tia.
+`Ray::closest_point(point)` — điểm gần nhất trên tia.
+`Ray::distance_to_point(point)` — khoảng cách từ tia đến điểm.
+`Ray::intersect_sphere(center, radius)` — giao tia với sphere.
+`Ray::intersect_bounds(bounds)` — giao tia với Bounds, trả khoảng cách hit.
+`Ray::intersect_plane(plane)` — giao tia với mặt phẳng.
 `space::Transform3d` — transform 3D đầy đủ.
 `space::Transform3d::composed(parent, local)` — compose hierarchy transform.
 
