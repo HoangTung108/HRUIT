@@ -69,12 +69,16 @@ impl EditorClient {
             objects: scene
                 .objects()
                 .filter(|o| {
-                    o.active()
+                    scene.is_active_in_hierarchy(o.id())
                         && o.get_component::<MeshRendererComponent>()
                             .is_some_and(|c| c.enabled)
                 })
                 .filter_map(|o| scene.world_matrix(o.id()).map(|m| m.to_cols_array()))
                 .collect(),
+            object_materials: scene.objects()
+                .filter(|o|scene.is_active_in_hierarchy(o.id()) && o.get_component::<MeshRendererComponent>().is_some_and(|c|c.enabled))
+                .filter(|o|scene.world_matrix(o.id()).is_some())
+                .map(|o|o.get_component::<hruit::engine::PbrMaterialComponent>().copied().unwrap_or_default()).collect(),
             light_direction: light.lighting.direction.to_array(),
             light_color: light.lighting.color.to_array(),
             light_intensity: light.lighting.intensity,
@@ -129,7 +133,8 @@ impl EditorClient {
             .default_width(440.)
             .show(ctx, |ui| {
                 ui.label("Standalone Player - current scene");
-                ui.small("Exports camera, cube instances, directional light and sky.");
+                ui.small("Exports camera, cube instances, PBR materials, directional light and sky.");
+                ui.small("Animation and physics runtime are not exported yet.");
                 ui.add_enabled_ui(self.build_panel.job.is_none(), |ui| {
                     ui.horizontal(|ui| {
                         ui.selectable_value(
@@ -250,6 +255,11 @@ mod tests {
         let data = client.export_player_scene().unwrap();
         assert_eq!(data.camera_position, [0., 3., 7.]);
         assert_eq!(data.objects.len(), 1);
+        client.editor.scenes.get_mut(client.scene).unwrap().get_mut(id).unwrap()
+            .add_component(hruit::engine::PbrMaterialComponent { base_color:[0.1,0.2,0.3,1.],metallic:0.9,roughness:0.15 });
+        let material_export=client.export_player_scene().unwrap();
+        assert_eq!(material_export.object_materials[0].metallic,0.9);
+        assert_eq!(PlayerScene::decode(&material_export.encode().unwrap()).unwrap().object_materials,material_export.object_materials);
         let position = hruit::three::Mat4::from_cols_array(&data.objects[0])
             .transform_point3(hruit::three::Vec3::ZERO);
         assert_eq!(position, hruit::three::Vec3::new(2., 4., 6.));

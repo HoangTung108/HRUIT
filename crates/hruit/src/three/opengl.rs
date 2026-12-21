@@ -1,6 +1,6 @@
 //! Owns GPU resources. The supplied OpenGL context must be current on this thread
 //! during construction, drawing and drop. Caller owns framebuffer/viewport/state.
-use crate::three::{Aabb, Frustum, Mat4, Model};
+use crate::three::{Aabb, Frustum, Mat4, Model, Vec3};
 use glow::HasContext;
 use std::sync::Arc;
 mod grid;
@@ -184,7 +184,20 @@ impl GlModel {
         light: Lighting,
         shadow: Option<&ShadowMap>,
     ) -> Result<RenderStats, String> {
+        self.draw_pbr(model, view_projection, Vec3::ZERO, light, shadow)
+    }
+    /// Forward PBR rendering with the actual world-space camera position.
+    /// Metallic/roughness are linear factors; textures use the existing sRGB upload path.
+    pub unsafe fn draw_pbr(
+        &self,
+        model: &Model,
+        view_projection: Mat4,
+        camera_position: Vec3,
+        light: Lighting,
+        shadow: Option<&ShadowMap>,
+    ) -> Result<RenderStats, String> {
         light.validate()?;
+        if !camera_position.is_finite() { return Err("Invalid camera position".into()); }
         let gl = &self.gl;
         gl.enable(glow::DEPTH_TEST);
         gl.depth_func(glow::LESS);
@@ -193,6 +206,10 @@ impl GlModel {
         gl.enable(glow::CULL_FACE);
         gl.cull_face(glow::BACK);
         gl.use_program(Some(self.program));
+        gl.uniform_3_f32_slice(
+            gl.get_uniform_location(self.program, "camera_position").as_ref(),
+            &camera_position.to_array(),
+        );
         for (name, value) in [
             ("sun_direction", light.direction.normalize()),
             ("sun_color", light.color * light.intensity),
@@ -264,6 +281,14 @@ impl GlModel {
                 .materials
                 .get(material)
                 .ok_or("Invalid material handle")?;
+            if !material.metallic.is_finite() || !material.roughness.is_finite() {
+                return Err("Invalid material factors".into());
+            }
+            gl.uniform_2_f32(
+                gl.get_uniform_location(self.program, "material_factors").as_ref(),
+                material.metallic.clamp(0.0, 1.0),
+                material.roughness.clamp(0.045, 1.0),
+            );
             gl.active_texture(glow::TEXTURE0);
             let texture = material
                 .base_texture
@@ -393,6 +418,8 @@ uniform bool has_texture;
 in vec3 world_position;
 uniform vec3 sun_direction, sun_color, sky_color, ground_color;
 uniform float exposure;
+uniform vec3 camera_position;
+uniform vec2 material_factors;
 uniform bool has_shadow;
 uniform sampler2DShadow shadow_map;
 uniform mat4 light_matrix;
@@ -421,7 +448,34 @@ void main(){
     vec3 sky=mix(ground_color,sky_color,n.y*0.5+0.5);
     vec4 albedo=base_color;
     if(has_texture) albedo*=texture(color_map,uv);
-    vec3 linear=albedo.rgb*(sky+sun_color*sun*visibility(n))*exposure;
+    // Cook-Torrance BRDF: GGX distribution, Schlick Fresnel and Smith geometry.
+    vec3 to_eye=camera_position-world_position;
+    vec3 v=length(to_eye)>0.00001?normalize(to_eye):n;
+    vec3 l=normalize(sun_direction);
+    vec3 sum_direction=v+l;
+    vec3 h=length(sum_direction)>0.00001?normalize(sum_direction):n;
+    float nv=max(dot(n,v),0.0001);
+    float nh=max(dot(n,h),0.0);
+    float vh=max(dot(v,h),0.0);
+    float metal=material_factors.x;
+    float rough=material_factors.y;
+    float alpha=rough*rough;
+    float alpha2=alpha*alpha;
+    float denom=nh*nh*(alpha2-1.0)+1.0;
+    float distribution=alpha2/(3.14159265*denom*denom);
+    float k=(rough+1.0)*(rough+1.0)/8.0;
+    float geometry=(nv/(nv*(1.0-k)+k))*(sun/(sun*(1.0-k)+k));
+    vec3 f0=mix(vec3(0.04),albedo.rgb,metal);
+    vec3 fresnel=f0+(1.0-f0)*pow(1.0-vh,5.0);
+    vec3 specular=distribution*geometry*fresnel/max(4.0*nv*sun,0.0001);
+    vec3 diffuse=(1.0-fresnel)*(1.0-metal)*albedo.rgb/3.14159265;
+    vec3 direct=(diffuse+specular)*sun_color*sun*visibility(n);
+    // Low-cost hemisphere environment approximation; no extra render pass.
+    vec3 reflected=reflect(-v,n);
+    vec3 environment=mix(ground_color,sky_color,reflected.y*0.5+0.5);
+    vec3 ambient=sky*albedo.rgb*(1.0-metal)
+        +environment*f0*(1.0-0.5*rough);
+    vec3 linear=(ambient+direct)*exposure;
     vec3 mapped=clamp((linear*(2.51*linear+0.03))/(linear*(2.43*linear+0.59)+0.14),0.0,1.0);
     color=vec4(pow(mapped,vec3(1.0/2.2)),1.0);
 }

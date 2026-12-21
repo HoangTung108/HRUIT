@@ -1,5 +1,99 @@
 # Hruit Engine API Reference
 
+## Animation editing and PBR export
+
+`AnimationClip::keys() -> &[PositionKey]` — read-only keyframe list.
+
+`AnimationClip::replace_keys(keys)` — validate and atomically replace track; invalid data preserves the original clip.
+
+Editor Inspector → Position Animation: edit key time/XYZ, add key, remove last key. Structural key edits are available outside Play. Time zero is fixed; times must strictly increase.
+
+`PlayerScene::object_materials` — serialized PBR values aligned with object matrices; empty preserves compatibility with older scene JSON.
+
+`PlayerScene::render_data()` — validate scene and build instances plus a deduplicated material table.
+
+Editor export and Player now preserve linear base color, metallic and roughness. Animation and physics simulation are still Editor-only; the Build panel states this limitation.
+
+## Animation / PBR material / Physics authoring
+
+`AnimationClip::new(Vec<PositionKey>)` — validated local-position track; at least two finite keys starting at zero, strictly increasing times.
+
+`AnimationClip::sample(seconds, looping)` — linear interpolation, clamp or loop in seconds.
+
+`AnimatorComponent::new(clip)` — animation clock with playing/looping/speed.
+
+`AnimatorComponent::seek(seconds)` — set nonnegative clock; applied at next session step.
+
+`AnimationSession::from_scene(scene)` — capture animated transforms and clocks.
+
+`AnimationSession::step(scene, delta)` — update active hierarchy; skip dynamic Rigidbody.
+
+`AnimationSession::restore(scene)` — restore captured transforms and animator state.
+
+`PbrMaterialComponent::to_material()` — validate linear base color and finite PBR factors.
+
+`EditorRenderer::submit_materials(...)` — submit scene material table to the real GPU shader.
+
+`Simulation::gravity()` / `set_gravity(Vector3)` — world gravity in m/s²; changes wake bodies.
+
+
+## Plugins, schedules và diagnostics
+
+`Plugin::build(&self, engine: &mut Engine)` — đăng ký resource và system bằng API Hruit.
+
+`Engine::add_plugin(plugin) -> bool` — build plugin một lần theo Rust type; duplicate trả false.
+
+`Engine::add_system(stage, name, closure)` — đăng ký closure Send, chạy tuần tự trên main thread.
+
+`Stage::FixedUpdate` — sau Application::fixed_update mỗi fixed tick.
+
+`Stage::Update` — sau Application::update, trước cập nhật component.
+
+`Stage::LateUpdate` — sau Application::late_update.
+
+`Engine::systems()` — iterator (name, stage, enabled); sử dụng ngoài callback của schedule.
+
+`Engine::set_system_enabled(name, enabled)` — đổi trạng thái system theo nhãn; trong callback, hiệu lực trước system kế tiếp; giá trị trả về đếm system đang có trong registry.
+
+`FrameHistory::new(capacity)` — lưu tối đa 1..4096 frame interval, mặc định 240.
+
+`FrameHistory::record(Duration)` — ghi frame interval, bỏ qua delta bằng zero.
+
+`FrameHistory::samples_ms()` — iterator mẫu milliseconds, không clone.
+
+`FrameHistory::statistics()` — mean/P95/max/FPS; P95 tính nearest rank trên cửa sổ mẫu.
+
+`FrameHistory::clear()` — xóa lịch sử.
+
+
+```rust
+use hruit::engine::{Engine, Plugin, Stage};
+struct Gameplay;
+impl Plugin for Gameplay {
+    fn build(&self, engine: &mut Engine) {
+        engine.add_system(Stage::Update, "movement", |engine| {
+            let delta = engine.time.delta;
+            if let Some(scene) = engine.scenes.active_mut() {
+                for object in scene.find_by_tag_mut("Mover") {
+                    object.translate(object.forward() * delta);
+                }
+            }
+        });
+    }
+}
+```
+
+
+## Forward PBR renderer
+
+`GlModel::draw_pbr(model, view_projection, camera_position, lighting, shadow)` — render instanced với Cook-Torrance GGX, Schlick Fresnel và Smith geometry.
+
+`Material::metallic` — tỷ lệ kim loại, clamp 0..1.
+
+`Material::roughness` — độ nhám, clamp 0.045..1 để ổn định specular.
+
+
+
 ## Rust math operators
 
 `use hruit::engine::{Vector2, Vector3, Quaternion};` — runtime math aliases.

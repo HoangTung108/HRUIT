@@ -1,5 +1,38 @@
 //! Editor panels built from the public hruit::gui APIs.
 use super::*;
+impl EditorClient {
+    pub(super) fn draw_profiler(&mut self, ctx: &egui::Context) {
+        egui::Window::new("Profiler").open(&mut self.profiler_open)
+            .default_width(420.).show(ctx, |ui| {
+            let stats=self.frame_history.statistics();
+            ui.label("Frame interval (CPU scheduling + rendering + present wait)");
+            ui.horizontal(|ui| {
+                ui.label(format!("{:.1} FPS",stats.fps));
+                ui.label(format!("Mean {:.2} ms",stats.mean_ms));
+                ui.label(format!("P95 {:.2} ms",stats.p95_ms));
+            });
+            let (rect,_)=ui.allocate_exact_size(egui::vec2(ui.available_width(),100.),egui::Sense::hover());
+            let samples:Vec<_>=self.frame_history.samples_ms().collect();
+            let ceiling=stats.max_ms.max(33.333);
+            let painter=ui.painter_at(rect);
+            painter.rect_filled(rect,0.,egui::Color32::from_gray(22));
+            let budget_y=rect.bottom()-rect.height()*(16.667/ceiling) as f32;
+            painter.line_segment([egui::pos2(rect.left(),budget_y),egui::pos2(rect.right(),budget_y)],egui::Stroke::new(1.0_f32,egui::Color32::DARK_GRAY));
+            if samples.len()>1 {
+                let points=samples.iter().enumerate().map(|(i,ms)| egui::pos2(
+                    rect.left()+rect.width()*i as f32/(samples.len()-1) as f32,
+                    rect.bottom()-rect.height()*(ms/ceiling) as f32)).collect();
+                painter.add(egui::Shape::line(points,egui::Stroke::new(1.5_f32,egui::Color32::LIGHT_GREEN)));
+            }
+            if let Some(renderer)=&self.renderer { ui.label(renderer.status()); }
+            if let Some(scene)=self.editor.scenes.get(self.scene) {
+                ui.label(format!("Objects: {} | Local active: {}",scene.object_count(),scene.active_objects().count()));
+            }
+            ui.small("240 samples maximum. GPU timings are not measured.");
+            if ui.button("Clear history").clicked() { self.frame_history.clear(); }
+        });
+    }
+}
 pub(super) fn draw_toolbar(ctx: &egui::Context, client: &mut EditorClient) {
     egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
         egui::menu::bar(ui, |ui| {
@@ -76,6 +109,7 @@ pub(super) fn draw_toolbar(ctx: &egui::Context, client: &mut EditorClient) {
                 }
             });
             ui.menu_button("View", |ui| {
+                ui.checkbox(&mut client.profiler_open, "Profiler");
                 ui.checkbox(&mut client.split_views, "Scene + Game");
                 ui.checkbox(&mut client.show_grid, "Scene grid");
                 ui.checkbox(&mut client.gui_theme.motion.reduced, "Reduce motion");
@@ -86,6 +120,15 @@ pub(super) fn draw_toolbar(ctx: &egui::Context, client: &mut EditorClient) {
                         .push(NoticeKind::Info, "Tools position restored");
                     ui.close_menu();
                 }
+            });
+            ui.menu_button("Physics", |ui| {
+                ui.label("Gravity (m/s²) — applied live during Play");
+                ui.horizontal(|ui| {
+                    ui.add(egui::DragValue::new(&mut client.gravity.x).speed(0.1));
+                    ui.add(egui::DragValue::new(&mut client.gravity.y).speed(0.1));
+                    ui.add(egui::DragValue::new(&mut client.gravity.z).speed(0.1));
+                });
+                if ui.button("Earth gravity").clicked() { client.gravity=Vec3::new(0.,-9.81,0.); }
             });
         });
         ui.separator();
@@ -498,6 +541,49 @@ pub(super) fn draw_inspector(ctx: &egui::Context, client: &mut EditorClient) {
                                 );
                             });
                         }
+                        if let Some(material)=object.get_component_mut::<hruit::engine::PbrMaterialComponent>() {
+                            component_section(ui,"PBR Material",|ui| {
+                                ui.label("Linear base color");
+                                ui.color_edit_button_rgba_unmultiplied(&mut material.base_color);
+                                ui.add(egui::Slider::new(&mut material.metallic,0.0..=1.0).text("Metallic"));
+                                ui.add(egui::Slider::new(&mut material.roughness,0.045..=1.0).text("Roughness"));
+                                ui.small("Opaque forward PBR shader");
+                            });
+                        }
+                        if let Some(animator)=object.get_component_mut::<hruit::engine::AnimatorComponent>() {
+                            component_section(ui,"Position Animation",|ui| {
+                                ui.checkbox(&mut animator.playing,"Playing");
+                                ui.checkbox(&mut animator.looping,"Loop");
+                                ui.add(egui::Slider::new(&mut animator.speed,0.0..=4.0).text("Speed"));
+                                ui.label(format!("Time {:.2} / {:.2}s",animator.elapsed(),animator.clip.duration()));
+                                ui.add_enabled_ui(!client.playing,|ui| {
+                                    let mut keys=animator.clip.keys().to_vec();
+                                    let mut changed=false;
+                                    egui::Grid::new(("animation_keys",id)).striped(true).show(ui,|ui| {
+                                        ui.label("Time (s)"); ui.label("X"); ui.label("Y"); ui.label("Z");ui.end_row();
+                                        for (index,key) in keys.iter_mut().enumerate() {
+                                            if index==0 { ui.label("0.0"); }
+                                            else { changed|=ui.add(egui::DragValue::new(&mut key.time).speed(0.05)).changed(); }
+                                            for value in [&mut key.value.x,&mut key.value.y,&mut key.value.z] {
+                                                changed|=ui.add(egui::DragValue::new(value).speed(0.05)).changed();
+                                            }
+                                            ui.end_row();
+                                        }
+                                    });
+                                    if ui.button("Add key (+1s)").clicked() {
+                                        let last=*keys.last().unwrap();
+                                        keys.push(hruit::engine::PositionKey{time:last.time+1.,value:last.value});changed=true;
+                                    }
+                                    if ui.add_enabled(keys.len()>2,egui::Button::new("Remove last key")).clicked() {
+                                        keys.pop();changed=true;
+                                    }
+                                    if changed {
+                                        if let Err(error)=animator.clip.replace_keys(keys) { ui.colored_label(egui::Color32::LIGHT_RED,error); }
+                                    }
+                                });
+                                ui.small("Local position keys. Dynamic Rigidbody takes priority.");
+                            });
+                        }
                         if let Some(camera) = object.get_component_mut::<CameraComponent>() {
                             component_section(ui, "Camera", |ui| {
                                 PropertyGrid::show(ui, ("camera_fields", id), |props| {
@@ -697,6 +783,23 @@ pub(super) fn draw_inspector(ctx: &egui::Context, client: &mut EditorClient) {
                                 bounds: Default::default(),
                                 convex: false,
                             });
+                        }
+                        ui.close_menu();
+                    }
+                    if ui.button("PBR Material").clicked() {
+                        let o=client.editor.scenes.get_mut(client.scene).unwrap().get_mut(id).unwrap();
+                        if !o.has_component::<hruit::engine::PbrMaterialComponent>() { o.add_component(hruit::engine::PbrMaterialComponent::default()); }
+                        ui.close_menu();
+                    }
+                    if ui.button("Position Animation (sample)").clicked() {
+                        use hruit::engine::{AnimationClip,PositionKey,AnimatorComponent};
+                        let o=client.editor.scenes.get_mut(client.scene).unwrap().get_mut(id).unwrap();
+                        if !o.has_component::<AnimatorComponent>() {
+                            let p=o.position();
+                            let clip=AnimationClip::new(vec![
+                                PositionKey{time:0.,value:p}, PositionKey{time:1.,value:p+Vec3::Y},
+                                PositionKey{time:2.,value:p}]).unwrap();
+                            o.add_component(AnimatorComponent::new(clip));
                         }
                         ui.close_menu();
                     }

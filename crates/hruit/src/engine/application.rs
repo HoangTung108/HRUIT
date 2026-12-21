@@ -17,6 +17,9 @@ pub struct Engine {
     exit_requested: bool,
     paused: bool,
     max_fixed_steps: u32,
+    systems: Vec<super::schedule::System>,
+    plugins: std::collections::HashSet<std::any::TypeId>,
+    system_overrides: std::collections::HashMap<String, bool>,
 }
 impl Default for Engine {
     fn default() -> Self {
@@ -30,10 +33,44 @@ impl Default for Engine {
             exit_requested: false,
             paused: false,
             max_fixed_steps: 8,
+            systems: Vec::new(),
+            plugins: std::collections::HashSet::new(),
+            system_overrides: std::collections::HashMap::new(),
         }
     }
 }
 impl Engine {
+    /// Registers a plugin once per concrete type. Returns false for duplicates.
+    pub fn add_plugin<P: super::Plugin>(&mut self, plugin: P) -> bool {
+        if !self.plugins.insert(std::any::TypeId::of::<P>()) { return false; }
+        plugin.build(self);
+        true
+    }
+    pub fn add_system(&mut self, stage: super::Stage, name: impl Into<String>, system: impl FnMut(&mut Engine) + Send + 'static) {
+        self.systems.push(super::schedule::System { name:name.into(), stage, enabled:true, callback:Box::new(system) });
+    }
+    /// Names are labels, not identities; toggles all systems with this name.
+    pub fn set_system_enabled(&mut self, name: &str, enabled: bool) -> usize {
+        self.system_overrides.insert(name.to_owned(), enabled);
+        let mut changed=0;
+        for s in &mut self.systems { if s.name==name { s.enabled=enabled; changed+=1; } }
+        changed
+    }
+    pub fn systems(&self) -> impl Iterator<Item=(&str, super::Stage, bool)> {
+        self.systems.iter().map(|s| (s.name.as_str(),s.stage,s.enabled))
+    }
+    fn run_stage(&mut self, stage: super::Stage) {
+        let mut systems=std::mem::take(&mut self.systems);
+        for system in &mut systems {
+            if let Some(enabled)=self.system_overrides.get(&system.name) { system.enabled=*enabled; }
+            if system.enabled && system.stage==stage { (system.callback)(self); }
+        }
+        for system in &mut systems {
+            if let Some(enabled)=self.system_overrides.get(&system.name) { system.enabled=*enabled; }
+        }
+        systems.append(&mut self.systems);
+        self.systems=systems;
+    }
     pub fn new() -> Self {
         Self::default()
     }
@@ -57,15 +94,18 @@ impl Engine {
         let mut fixed_steps = 0;
         while self.fixed_accumulator >= self.time.fixed_delta && fixed_steps < self.max_fixed_steps {
             app.fixed_update(self);
+            self.run_stage(super::Stage::FixedUpdate);
             self.fixed_accumulator -= self.time.fixed_delta;
             fixed_steps += 1;
         }
         if fixed_steps == self.max_fixed_steps { self.fixed_accumulator = 0.0; }
         app.update(self);
+        self.run_stage(super::Stage::Update);
         if let Some(scene) = self.scenes.active_mut() {
             scene.update(self.time);
         }
         app.late_update(self);
+        self.run_stage(super::Stage::LateUpdate);
     }
     pub fn run<A: Application>(&mut self, app: &mut A, frames: Option<u64>) {
         app.start(self);

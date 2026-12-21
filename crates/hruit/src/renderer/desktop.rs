@@ -53,6 +53,14 @@ impl EditorRenderer {
         scene_light: SceneLight,
         show_grid: bool,
     ) {
+        self.submit_materials(painter,rect,camera,instances,materials(),sky,scene_light,show_grid);
+    }
+    pub fn submit_materials(
+        self: &Arc<Self>, painter:&egui::Painter, rect:egui::Rect,
+        camera:crate::renderer::Camera3d, instances:Vec<Instance>,
+        scene_materials:Vec<Material>, sky:three::opengl::SkySettings,
+        scene_light:SceneLight, show_grid:bool,
+    ) {
         let mut bounds = three::Aabb {
             min: Vec3::splat(f32::INFINITY),
             max: Vec3::splat(f32::NEG_INFINITY),
@@ -89,7 +97,7 @@ impl EditorRenderer {
         let model = Model {
             meshes: vec![],
             textures: vec![],
-            materials: materials(),
+            materials: scene_materials,
             instances,
         };
         let mut view = three::PerspectiveCamera {
@@ -131,7 +139,7 @@ impl EditorRenderer {
                         .and_then(|calls| {
                             renderer
                                 .meshes
-                                .draw_lit(&model, vp, scene_light.lighting, Some(&shadow))
+                                .draw_pbr(&model, vp, vec3(camera.position), scene_light.lighting, Some(&shadow))
                                 .and_then(|stats| {
                                     if show_grid {
                                         renderer.grid.draw(view)?;

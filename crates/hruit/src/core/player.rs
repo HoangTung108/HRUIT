@@ -21,6 +21,9 @@ pub struct PlayerScene {
     pub near: f32,
     pub far: f32,
     pub objects: Vec<[f32; 16]>,
+    /// Empty means legacy default material; otherwise exactly one per object.
+    #[serde(default)]
+    pub object_materials: Vec<crate::engine::PbrMaterialComponent>,
     pub light_direction: [f32; 3],
     pub light_color: [f32; 3],
     pub light_intensity: f32,
@@ -44,6 +47,7 @@ impl Default for PlayerScene {
             near: 0.1,
             far: 1000.,
             objects: vec![Mat4::IDENTITY.to_cols_array()],
+            object_materials: vec![],
             light_direction: [0.4, 0.8, 0.5],
             light_color: [1., 1., 1.],
             light_intensity: 1.,
@@ -60,6 +64,10 @@ impl Default for PlayerScene {
 }
 impl PlayerScene {
     pub fn validate(&self) -> Result<(), String> {
+        if (!self.object_materials.is_empty() && self.object_materials.len()!=self.objects.len())
+            || self.object_materials.iter().any(|m|m.to_material().is_err()) {
+            return Err("Invalid object material table".into());
+        }
         if self.version != 1 || self.objects.len() > 100_000 {
             return Err("Unsupported scene version or object limit".into());
         }
@@ -114,6 +122,20 @@ impl PlayerScene {
             far: self.far,
             ..Default::default()
         }
+    }
+    /// Produces validated, deduplicated PBR batches for the Player renderer.
+    pub fn render_data(&self) -> Result<(Vec<crate::three::Instance>,Vec<crate::three::Material>),String> {
+        self.validate()?;
+        let mut indices=std::collections::HashMap::new();
+        let mut materials=Vec::new();
+        let mut instances=Vec::with_capacity(self.objects.len());
+        for (index,world) in self.objects.iter().enumerate() {
+            let m=self.object_materials.get(index).copied().unwrap_or_default().to_material().map_err(str::to_string)?;
+            let key=[m.base_color[0].to_bits(),m.base_color[1].to_bits(),m.base_color[2].to_bits(),m.base_color[3].to_bits(),m.metallic.to_bits(),m.roughness.to_bits()];
+            let material=*indices.entry(key).or_insert_with(|| {let i=materials.len();materials.push(m);i});
+            instances.push(crate::three::Instance {mesh:0,material,world:Mat4::from_cols_array(world)});
+        }
+        Ok((instances,materials))
     }
     pub fn sky(&self) -> SkySettings {
         SkySettings {

@@ -37,20 +37,16 @@ impl eframe::App for Player {
                         bias: scene.shadow_bias,
                         slope_bias: scene.shadow_slope_bias,
                     };
-                    let instances = scene
-                        .objects
-                        .iter()
-                        .map(|world| three::Instance {
-                            mesh: 0,
-                            material: 0,
-                            world: three::Mat4::from_cols_array(world),
-                        })
-                        .collect();
-                    self.renderer.submit(
+                    let (instances,materials)=match scene.render_data() {
+                        Ok(data)=>data,
+                        Err(error)=>{ui.colored_label(egui::Color32::LIGHT_RED,error);return;}
+                    };
+                    self.renderer.submit_materials(
                         ui.painter(),
                         rect,
                         scene.camera(),
                         instances,
+                        materials,
                         scene.sky(),
                         light,
                         false,

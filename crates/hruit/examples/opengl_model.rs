@@ -121,7 +121,7 @@ impl eframe::App for Viewer {
                             )
                             .and_then(|_| map.update(&gpu, &model, matrix, 0))
                             .and_then(|shadow_calls| {
-                                gpu.draw_lit(&model, vp, light, Some(&map))
+                                gpu.draw_pbr(&model, vp, camera.world.w_axis.truncate(), light, Some(&map))
                                     .map(|stats| (shadow_calls, stats))
                             });
                         let message = match result {

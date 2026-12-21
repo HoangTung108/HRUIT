@@ -44,6 +44,7 @@ impl EventHandler for Events {
 }
 
 pub struct Simulation {
+    gravity: Vec3,
     pipeline: PhysicsPipeline,
     islands: IslandManager,
     broad: BroadPhaseMultiSap,
@@ -82,6 +83,7 @@ fn pose(matrix: Mat4) -> Result<(crate::three::Vec3, Isometry<Real>), String> {
 impl Simulation {
     pub fn from_scene(scene: &Scene, meshes: &HashMap<usize, Mesh>) -> Result<Self, String> {
         let mut sim = Self {
+            gravity: Vec3::new(0.,-9.81,0.),
             pipeline: PhysicsPipeline::new(),
             islands: IslandManager::new(),
             broad: BroadPhaseMultiSap::new(),
@@ -278,6 +280,15 @@ impl Simulation {
         self.bodies[*handle].apply_impulse(Vector::new(impulse.x, impulse.y, impulse.z), true);
         Ok(())
     }
+    pub fn gravity(&self) -> Vec3 { self.gravity }
+    pub fn set_gravity(&mut self, gravity:Vec3) -> Result<(), &'static str> {
+        if ![gravity.x,gravity.y,gravity.z].iter().all(|v|v.is_finite()) { return Err("Invalid gravity"); }
+        if gravity!=self.gravity {
+            self.gravity=gravity;
+            for (_,handle,_) in &self.bindings { self.bodies[*handle].wake_up(true); }
+        }
+        Ok(())
+    }
     pub fn step(&mut self, scene: &mut Scene, delta: f32) -> Result<(), String> {
         if !delta.is_finite() || delta < 0. {
             return Err("Invalid simulation delta".into());
@@ -299,7 +310,7 @@ impl Simulation {
         let collector = Events::default();
         while self.accumulator >= dt {
             self.pipeline.step(
-                &Vector::new(0., -9.81, 0.),
+                &Vector::new(self.gravity.x, self.gravity.y, self.gravity.z),
                 &parameters,
                 &mut self.islands,
                 &mut self.broad,

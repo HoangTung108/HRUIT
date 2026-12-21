@@ -1,6 +1,15 @@
 //! Unity-inspired runtime API implemented with Rust ownership and handles.
 
 pub mod application;
+pub mod animation;
+pub mod material;
+pub use animation::{AnimationClip, PositionKey, AnimatorComponent, AnimationSession};
+pub use material::PbrMaterialComponent;
+pub use crate::core::player::PlayerScene;
+pub mod diagnostics;
+pub mod schedule;
+pub use diagnostics::{FrameHistory, FrameStats};
+pub use schedule::{Plugin, Stage};
 pub use crate::graphics::{Vec2 as Vector2, Vec3 as Vector3, Quat as Quaternion};
 pub mod collider;
 pub mod component;

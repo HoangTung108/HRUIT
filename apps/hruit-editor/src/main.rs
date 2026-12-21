@@ -40,6 +40,9 @@ use interface::{
 };
 
 struct EditorClient {
+    profiler_open: bool,
+    frame_history: hruit::engine::FrameHistory,
+    previous_frame: Option<Instant>,
     gui_theme: GuiTheme,
     notifications: Notifications,
     hierarchy_filter: String,
@@ -57,6 +60,8 @@ struct EditorClient {
     paused: bool,
     simulation: Option<hruit::engine::simulation::Simulation>,
     physics_tick: Instant,
+    animation_session: Option<hruit::engine::AnimationSession>,
+    gravity: Vec3,
     physics_error: Option<String>,
     console: std::collections::VecDeque<String>,
     console_open: bool,
@@ -138,11 +143,16 @@ impl Default for EditorClient {
             camera_object: camera,
             light_object: light,
             objects: vec![("Main Camera", camera), ("Directional Light", light)],
+            profiler_open: false,
+            frame_history: Default::default(),
+            previous_frame: None,
             tab: ViewTab::Scene,
             playing: false,
             paused: false,
             simulation: None,
             physics_tick: Instant::now(),
+            animation_session: None,
+            gravity: Vec3::new(0.,-9.81,0.),
             physics_error: None,
             console: Default::default(),
             console_open: false,
@@ -185,6 +195,7 @@ impl EditorClient {
                 &meshes,
             ) {
                 Ok(sim) => {
+                    self.animation_session=Some(hruit::engine::AnimationSession::from_scene(self.editor.scenes.get(self.scene).unwrap()));
                     self.simulation = Some(sim);
                     self.paused = false;
                     self.physics_error = None;
@@ -199,9 +210,16 @@ impl EditorClient {
             if let Some(sim) = self.simulation.take() {
                 sim.restore(self.editor.scenes.get_mut(self.scene).unwrap());
             }
+            if let Some(animation)=self.animation_session.take() { animation.restore(self.editor.scenes.get_mut(self.scene).unwrap()); }
             self.paused = false;
         } else if !self.paused {
+            if let Some(animation)=&mut self.animation_session {
+                let _=animation.step(self.editor.scenes.get_mut(self.scene).unwrap(),delta.min(0.1));
+            }
             if let Some(sim) = &mut self.simulation {
+                if let Err(error)=sim.set_gravity(self.gravity) {
+                    self.paused=true; self.physics_error=Some(error.into()); return;
+                }
                 if let Err(error) = sim.step(self.editor.scenes.get_mut(self.scene).unwrap(), delta)
                 {
                     self.paused = true;
@@ -308,6 +326,10 @@ impl EditorClient {
 }
 impl eframe::App for EditorClient {
     fn update(&mut self, ctx: &egui::Context, _: &mut eframe::Frame) {
+        let now=Instant::now();
+        if let Some(previous)=self.previous_frame.replace(now) {
+            self.frame_history.record(now.duration_since(previous));
+        }
         let _ = self.gui_theme.apply(ctx);
         self.frames += 1;
         if self.last_fps.elapsed() >= Duration::from_secs(1) {
@@ -366,6 +388,7 @@ impl eframe::App for EditorClient {
         });
         self.draw_build_panel(ctx);
         self.notifications.show(ctx);
+        if self.profiler_open { self.draw_profiler(ctx); }
     }
 }
 #[cfg(test)]
@@ -798,6 +821,8 @@ fn draw_viewport_panel(ui: &mut egui::Ui, client: &mut EditorClient, panel_tab: 
     }
     if let Some(renderer) = &client.renderer {
         let mut instances = Vec::new();
+        let mut scene_materials=Vec::new();
+        let mut material_ids=std::collections::HashMap::new();
         if let Some(scene) = client.editor.scenes.get(client.scene) {
             for object in scene.objects() {
                 if !object.active()
@@ -808,9 +833,13 @@ fn draw_viewport_panel(ui: &mut egui::Ui, client: &mut EditorClient, panel_tab: 
                     continue;
                 }
                 if let Some(world) = scene.world_matrix(object.id()) {
+                    let authoring=object.get_component::<hruit::engine::PbrMaterialComponent>().copied().unwrap_or_default();
+                    let material=authoring.to_material().unwrap_or_else(|_|hruit::engine::PbrMaterialComponent::default().to_material().unwrap());
+                    let key=[material.base_color[0].to_bits(),material.base_color[1].to_bits(),material.base_color[2].to_bits(),material.base_color[3].to_bits(),material.metallic.to_bits(),material.roughness.to_bits()];
+                    let index=*material_ids.entry(key).or_insert_with(|| { let i=scene_materials.len();scene_materials.push(material);i });
                     instances.push(hruit::three::Instance {
                         mesh: 0,
-                        material: 0,
+                        material: index,
                         world,
                     });
                 }
@@ -822,11 +851,12 @@ fn draw_viewport_panel(ui: &mut egui::Ui, client: &mut EditorClient, panel_tab: 
         if light.lighting.intensity == 0.0 {
             sky.sun_intensity = 0.;
         }
-        renderer.submit(
+        renderer.submit_materials(
             painter,
             rect,
             view_camera,
             instances,
+            scene_materials,
             sky,
             light,
             client.show_grid && panel_tab == ViewTab::Scene,
