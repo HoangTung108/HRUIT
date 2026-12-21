@@ -61,6 +61,9 @@ impl Scene {
     pub fn objects(&self) -> impl Iterator<Item = &GameObject> {
         self.objects.iter()
     }
+    pub fn find_by_name(&self, name: &str) -> Option<&GameObject> { self.objects.iter().find(|o| o.name() == name) }
+    pub fn find_by_tag(&self, tag: &str) -> impl Iterator<Item = &GameObject> { let tag = tag.to_owned(); self.objects.iter().filter(move |o| o.compare_tag(&tag)) }
+    pub fn roots(&self) -> impl Iterator<Item = &GameObject> { self.objects.iter().filter(|o| o.parent().is_none()) }
     /// Full affine hierarchy transform; unlike decomposed TRS this preserves shear.
     pub fn world_matrix(&self, id: ObjectId) -> Option<crate::three::Mat4> {
         use crate::three::{Mat4, Quat, Vec3};

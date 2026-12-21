@@ -10,6 +10,7 @@ pub struct GameObject {
     id: ObjectId,
     name: String,
     active: bool,
+    tag: String,
     parent: Option<ObjectId>,
     transform: Transform,
     components: Vec<Box<dyn Component>>,
@@ -20,6 +21,7 @@ impl GameObject {
             id,
             name: name.into(),
             active: true,
+            tag: "Untagged".into(),
             parent: None,
             transform: Transform::default(),
             components: Vec::new(),
@@ -40,6 +42,9 @@ impl GameObject {
     pub fn set_active(&mut self, active: bool) {
         self.active = active;
     }
+    pub fn tag(&self) -> &str { &self.tag }
+    pub fn set_tag(&mut self, tag: impl Into<String>) { self.tag = tag.into(); }
+    pub fn compare_tag(&self, tag: &str) -> bool { self.tag == tag }
     pub fn parent(&self) -> Option<ObjectId> {
         self.parent
     }
@@ -49,9 +54,12 @@ impl GameObject {
     pub fn set_position(&mut self, position: Vec3) {
         self.transform.translation = position;
     }
+    pub fn translate(&mut self, delta: Vec3) { self.transform.translation = self.transform.translation.add(delta); }
     pub fn set_rotation(&mut self, rotation: Quat) {
         self.transform.rotation = rotation;
     }
+    pub fn rotate(&mut self, axis: Vec3, angle_radians: f32) { self.transform.rotation = self.transform.rotation.mul(Quat::from_axis_angle(axis, angle_radians)); }
+    pub fn reset_transform(&mut self) { self.transform = Transform::default(); }
     pub fn set_scale(&mut self, scale: Vec3) {
         self.try_set_scale(scale);
     }
