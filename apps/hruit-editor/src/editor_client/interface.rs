@@ -304,11 +304,29 @@ pub(super) fn draw_hierarchy(ctx: &egui::Context, client: &mut EditorClient) {
             ui.small("SampleScene");
             ui.add_space(4.);
             let filter = client.hierarchy_filter.to_lowercase();
-            let mut count = 0;
+            let matches: Vec<_> = client
+                .objects
+                .iter()
+                .filter_map(|&(_, id)| {
+                    if filter.is_empty()
+                        || client
+                            .editor
+                            .scenes
+                            .get(client.scene)
+                            .and_then(|scene| scene.get(id))
+                            .is_some_and(|object| object.name().to_lowercase().contains(&filter))
+                    {
+                        Some(id)
+                    } else {
+                        None
+                    }
+                })
+                .collect();
             egui::ScrollArea::vertical()
                 .id_salt("hierarchy_objects")
-                .show(ui, |ui| {
-                    for &(_, id) in &client.objects {
+                .show_rows(ui, 22., matches.len(), |ui, range| {
+                    for index in range {
+                        let id = matches[index];
                         let Some(object) = client
                             .editor
                             .scenes
@@ -317,11 +335,6 @@ pub(super) fn draw_hierarchy(ctx: &egui::Context, client: &mut EditorClient) {
                         else {
                             continue;
                         };
-                        let name = object.name().to_owned();
-                        if !name.to_lowercase().contains(&filter) {
-                            continue;
-                        }
-                        count += 1;
                         let icon = if object.has_component::<CameraComponent>() {
                             Icon::Camera
                         } else if object.has_component::<LightComponent>() {
@@ -331,19 +344,23 @@ pub(super) fn draw_hierarchy(ctx: &egui::Context, client: &mut EditorClient) {
                         } else {
                             Icon::Object
                         };
-                        if icons::entry(
-                            ui,
-                            icon,
-                            &name,
-                            client.editor.selection.selected == Some(id),
-                        )
-                        .clicked()
-                        {
+                        let clicked = ui
+                            .push_id(id, |ui| {
+                                icons::entry(
+                                    ui,
+                                    icon,
+                                    object.name(),
+                                    client.editor.selection.selected == Some(id),
+                                )
+                            })
+                            .inner
+                            .clicked();
+                        if clicked {
                             client.editor.select(client.scene, id);
                         }
                     }
                 });
-            if count == 0 {
+            if matches.is_empty() {
                 panels::empty_state(
                     ui,
                     "No matching objects",

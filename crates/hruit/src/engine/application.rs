@@ -1,4 +1,4 @@
-use super::{scene::SceneManager, time::Time};
+use super::{scene::SceneManager, time::Time, resources::Resources, runtime::{CallbackQueue, JobSystem}};
 
 pub trait Application {
     fn start(&mut self, _engine: &mut Engine) {}
@@ -8,6 +8,10 @@ pub trait Application {
 }
 pub struct Engine {
     pub scenes: SceneManager,
+    /// Application-owned typed services. Editor-only state must not be stored here.
+    pub resources: Resources,
+    pub jobs: JobSystem,
+    pub callbacks: CallbackQueue,
     pub time: Time,
     fixed_accumulator: f32,
     exit_requested: bool,
@@ -16,6 +20,9 @@ impl Default for Engine {
     fn default() -> Self {
         Self {
             scenes: SceneManager::default(),
+            resources: Resources::default(),
+            jobs: JobSystem::new(std::thread::available_parallelism().map_or(2, |n| n.get().saturating_sub(1).max(1))),
+            callbacks: CallbackQueue::default(),
             time: Time::default(),
             fixed_accumulator: 0.0,
             exit_requested: false,
@@ -33,6 +40,7 @@ impl Engine {
         self.exit_requested
     }
     pub fn step<A: Application>(&mut self, app: &mut A, real_delta: f32) {
+        self.callbacks.drain();
         self.time.advance(real_delta.min(0.25));
         self.fixed_accumulator += self.time.delta;
         while self.fixed_accumulator >= self.time.fixed_delta {

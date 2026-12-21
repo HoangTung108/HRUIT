@@ -12,6 +12,7 @@ pub mod light;
 pub mod object;
 pub mod physics;
 pub mod resources;
+pub mod runtime;
 pub mod scene;
 pub mod simulation;
 pub use simulation::Simulation;
@@ -28,5 +29,6 @@ pub use object::{GameObject, ObjectId};
 pub use resources::{
     ResourceEntry, ResourceError, ResourceId, ResourceKind, ResourceRegistry, Resources,
 };
+pub use runtime::{CallbackQueue, JobHandle, JobSystem};
 pub use scene::{Scene, SceneId, SceneManager};
 pub use time::Time;
