@@ -1,0 +1,19 @@
+[package]
+name = "hruit-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Reusable flat GUI, vector icons, inspector fields and movable tool overlays"
+readme = "README.md"
+include = ["src/**", "examples/**", "README.md", "LICENSE", "Cargo.toml"]
+
+[dependencies]
+egui = "0.31"
+eframe = { version = "0.31", optional = true }
+[features]
+default = []
+desktop = ["dep:eframe"]
+[[example]]
+name = "gui_gallery"
+required-features = ["desktop"]

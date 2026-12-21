@@ -1,26 +1,13 @@
-[package]
-name = "hruit"
+[workspace]
+members = ["crates/hruit", "crates/hruit-gui", "crates/hruit-three", "apps/hruit-editor", "apps/hruit-player"]
+default-members = ["crates/hruit", "apps/hruit-editor", "apps/hruit-player"]
+resolver = "2"
+
+[workspace.package]
 version = "0.1.0"
 edition = "2021"
-description = "Hruit: modular Rust graphics, build and packaging toolkit"
 license = "MIT"
-rust-version = "1.78"
-
-[dependencies]
-hruit-three = { path = "crates/hruit-three" }
-egui = "0.31"
-chacha20poly1305 = "0.10"
-getrandom = "0.2"
-sdl2 = { version = "0.37", optional = true, features = ["bundled"] }
-gl = { version = "0.14", optional = true }
-
-[features]
-default = []
-graphics = []
-desktop-sdl2-opengl = ["dep:sdl2", "dep:gl"]
-
-[dev-dependencies]
-eframe = "0.31"
+rust-version = "1.88"
 
 [profile.dev]
 opt-level = 1
@@ -33,7 +20,3 @@ codegen-units = 1
 strip = "debuginfo"
 panic = "abort"
 incremental = false
-
-[workspace]
-members = ["crates/hruit-three"]
-resolver = "2"
